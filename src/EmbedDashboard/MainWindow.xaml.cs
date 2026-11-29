@@ -14,17 +14,22 @@ public partial class MainWindow : Window
 {
     private readonly WindowsServiceManager _serviceManager = new();
     private readonly WindowsEventLogReader _eventLogReader = new();
+    private readonly ThemePreferenceStore _themePreferences = new();
     private readonly HistoryStore _historyStore = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
         "ECS7",
         "Dashboard",
         "History"));
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer _systemThemeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly Dictionary<string, string> _previousStatuses = new(StringComparer.OrdinalIgnoreCase);
     private ICollectionView? _serviceView;
     private ICollectionView? _eventView;
     private bool _isWorking;
     private bool _eventsLoaded;
+    private bool _isInitialized;
+    private DashboardTheme _themeMode = DashboardTheme.Dark;
+    private DashboardTheme _effectiveTheme = DashboardTheme.Dark;
     private DateTime? _lastScan;
 
     public ObservableCollection<ServiceRow> Services { get; } =
@@ -43,7 +48,20 @@ public partial class MainWindow : Window
         ServiceGrid.ItemsSource = _serviceView;
         EventsGrid.ItemsSource = _eventView;
         _eventView.Filter = IsEventVisible;
+        try
+        {
+            _themeMode = _themePreferences.Load();
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"Could not load saved theme: {exception.Message}";
+        }
+
+        ThemeSelector.SelectedIndex = (int)_themeMode;
+        ApplyTheme();
+        _isInitialized = true;
         _refreshTimer.Tick += async (_, _) => await RefreshServicesAsync();
+        _systemThemeTimer.Tick += (_, _) => RefreshSystemTheme();
         Loaded += async (_, _) =>
         {
             try
@@ -61,8 +79,13 @@ public partial class MainWindow : Window
             UpdateHistoryCount();
             await RefreshServicesAsync();
             _refreshTimer.Start();
+            _systemThemeTimer.Start();
         };
-        Closing += (_, _) => _refreshTimer.Stop();
+        Closing += (_, _) =>
+        {
+            _refreshTimer.Stop();
+            _systemThemeTimer.Stop();
+        };
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) =>
@@ -96,6 +119,46 @@ public partial class MainWindow : Window
         _serviceView.Filter = selectedGroup is null or "All"
             ? null
             : value => value is ServiceRow row && row.Group == selectedGroup;
+    }
+
+    private void ThemeSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isInitialized || ThemeSelector.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        _themeMode = (DashboardTheme)ThemeSelector.SelectedIndex;
+        ApplyTheme();
+        try
+        {
+            _themePreferences.Save(_themeMode);
+            StatusText.Text = $"{_themeMode} theme applied.";
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"Theme applied but could not be saved: {exception.Message}";
+        }
+    }
+
+    private void RefreshSystemTheme()
+    {
+        if (_themeMode != DashboardTheme.System)
+        {
+            return;
+        }
+
+        var currentTheme = ThemeManager.GetEffectiveTheme(_themeMode);
+        if (currentTheme != _effectiveTheme)
+        {
+            ApplyTheme();
+        }
+    }
+
+    private void ApplyTheme()
+    {
+        _effectiveTheme = ThemeManager.GetEffectiveTheme(_themeMode);
+        ThemeManager.Apply(Application.Current, _themeMode);
     }
 
     private async void DashboardTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)

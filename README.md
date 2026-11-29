@@ -4,7 +4,7 @@ Dashboard for EMBED based Arcade Locations. In partner with Zach Tristan and mys
 
 ## C# rewrite
 
-The phased C# rewrite is being developed alongside the existing PowerShell dashboard in `src/EmbedDashboard`. It currently includes local service monitoring and control, persistent service history, recent Service Control Manager events, and a live service/group summary. The WPF application targets Windows and requests administrator privileges. History is stored in `C:\Program Files (x86)\ECS7\Dashboard\History`, using the existing daily CSV format.
+The phased C# rewrite is being developed alongside the existing PowerShell dashboard in `src/EmbedDashboard`. It currently includes local service monitoring and control, persistent service history, recent Service Control Manager events, and a live service/group summary. The WPF application targets Windows and requests administrator privileges. History is stored in `C:\Program Files (x86)\ECS7\Dashboard\History`, using the existing daily CSV format. The header's **Theme** selector supports System, Light, and Dark; the selection is saved per Windows user under `%LOCALAPPDATA%\EMBED\ServicesDashboard\theme.txt`. System mode follows the Windows app theme while the dashboard is open.
 
 On Windows with the .NET 10 SDK, build it with:
 
