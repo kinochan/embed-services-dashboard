@@ -416,6 +416,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <Border Grid.Row="0"
@@ -430,6 +431,12 @@
                                                 Padding="12,6"
                                                 Margin="5,0,0,0"
                                                 Click="OpenUnifi_Click" />
+                                        <Button x:Name="AccessPointsUnifiButton"
+                                                Content="Check UniFi"
+                                                ToolTip="Uses the UniFi connection and API key configured in the Readers view."
+                                                Padding="12,6"
+                                                Margin="5,0,0,0"
+                                                Click="CheckAccessPointsUnifi_Click" />
                                         <Button x:Name="RescanAccessPointsButton"
                                                 Content="Rescan Range"
                                                 Padding="12,6"
@@ -445,11 +452,18 @@
                                                 Margin="5,0,0,0"
                                                 Click="CopyAccessPoints_Click" />
                                     </StackPanel>
-                                    <TextBlock x:Name="AccessPointsStatusText"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="Wrap"
-                                               Foreground="{DynamicResource TextSecondary}"
-                                               Text="Ping an IPv4 range to find and monitor access points." />
+                                    <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <TextBlock x:Name="AccessPointsStatusText"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       Text="Ping an IPv4 range to find and monitor access points." />
+                                            <TextBlock x:Name="AccessPointsUnifiStatusText"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       Text="Check UniFi to load AP details. Configure the connection in Readers." />
+                                        </StackPanel>
+                                    </ScrollViewer>
                                 </DockPanel>
                             </Border>
 
@@ -577,12 +591,55 @@
                                     <DataGridTextColumn Header="IP address" Binding="{Binding Ip}" Width="125" SortMemberPath="SortKey" />
                                     <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
                                     <DataGridTextColumn Header="Ping" Binding="{Binding Ping}" Width="75" />
+                                    <DataGridTextColumn Header="UniFi match" Binding="{Binding UnifiMatch}" Width="115" />
+                                    <DataGridTextColumn Header="UniFi name" Binding="{Binding Unifi.Name}" Width="140" />
+                                    <DataGridTextColumn Header="UniFi status" Binding="{Binding Unifi.State}" Width="110" />
+                                    <DataGridTextColumn Header="Model" Binding="{Binding Unifi.Model}" Width="110" />
+                                    <DataGridTextColumn Header="Uptime" Binding="{Binding Unifi.Uptime}" Width="110" />
                                     <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen}" Width="145" />
                                     <DataGridTextColumn Header="Since" Binding="{Binding Since}" Width="145" />
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <Border Grid.Row="4"
+                            <Expander Grid.Row="4"
+                                      Header="Selected access point — UniFi details"
+                                      IsExpanded="True"
+                                      Margin="0,8,0,0">
+                                <Border Background="{DynamicResource ControlBackground}"
+                                        BorderBrush="{DynamicResource ControlBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10">
+                                    <StackPanel>
+                                        <WrapPanel>
+                                            <TextBlock Text="Firmware: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Firmware, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" Margin="0,0,18,0" />
+                                            <TextBlock Text="CPU: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Cpu, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" Margin="0,0,18,0" />
+                                            <TextBlock Text="Memory: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Memory, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" Margin="0,0,18,0" />
+                                            <TextBlock Text="Uplink: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Traffic, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" />
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,5,0,0">
+                                            <TextBlock Text="2.4 GHz: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Radio24, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" Margin="0,0,18,0" />
+                                            <TextBlock Text="5 GHz: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Radio5, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" />
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,5,0,0">
+                                            <TextBlock Text="AP radio TX retries: " FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SelectedItem.Unifi.Retries, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" />
+                                        </WrapPanel>
+                                        <TextBlock Text="Configured SSIDs / VLANs:" FontWeight="SemiBold" Margin="0,5,0,0" />
+                                        <TextBlock Text="{Binding SelectedItem.Unifi.Networks, ElementName=AccessPointsGrid, FallbackValue=N/A, TargetNullValue=N/A}" TextWrapping="Wrap" />
+                                        <TextBlock Text="Client signal strength: N/A (not documented by the official API). SSIDs are configuration, not proof of active broadcasting."
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Expander>
+
+                            <Border Grid.Row="5"
                                     Background="{DynamicResource ControlBackground}"
                                     BorderBrush="{DynamicResource ControlBorder}"
                                     BorderThickness="1"

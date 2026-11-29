@@ -8,7 +8,7 @@ using EmbedDashboard.Models;
 
 namespace EmbedDashboard.Services;
 
-public sealed class UnifiNetworkClient
+public sealed partial class UnifiNetworkClient
 {
     public async Task<UnifiCheckResult> CheckClientsAsync(
         string origin,
@@ -32,27 +32,7 @@ public sealed class UnifiNetworkClient
         client.DefaultRequestHeaders.Add("X-API-Key", apiKey);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 
-        if (string.IsNullOrWhiteSpace(siteId))
-        {
-            using var sites = await GetJsonAsync(client, new Uri(baseUri, "sites?limit=2"), cancellationToken)
-                .ConfigureAwait(false);
-            var total = GetRequiredInt32(sites.RootElement, "totalCount");
-            var data = GetRequiredArray(sites.RootElement, "data");
-            if (total != 1 || data.GetArrayLength() != 1)
-            {
-                throw new InvalidOperationException(
-                    "UniFi did not return exactly one site. Enter the site UUID in Site ID.");
-            }
-
-            siteId = GetRequiredString(data[0], "id");
-        }
-
-        if (!Guid.TryParse(siteId, out var siteGuid))
-        {
-            throw new ArgumentException("Site ID must be a UUID.");
-        }
-
-        siteId = siteGuid.ToString();
+        siteId = await ResolveSiteIdAsync(client, baseUri, siteId, cancellationToken).ConfigureAwait(false);
         var apCache = new Dictionary<Guid, AccessPointHealth>();
         var results = new List<UnifiClientMatch>(readerIps.Count);
         foreach (var ip in readerIps)
@@ -215,6 +195,29 @@ public sealed class UnifiNetworkClient
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<string> ResolveSiteIdAsync(
+        HttpClient client, Uri baseUri, string siteId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(siteId))
+        {
+            using var sites = await GetJsonAsync(client, new Uri(baseUri, "sites?limit=2"), cancellationToken)
+                .ConfigureAwait(false);
+            var total = GetRequiredInt32(sites.RootElement, "totalCount");
+            var data = GetRequiredArray(sites.RootElement, "data");
+            if (total != 1 || data.GetArrayLength() != 1)
+            {
+                throw new InvalidOperationException(
+                    "UniFi did not return exactly one site. Enter the site UUID in Site ID.");
+            }
+
+            siteId = GetRequiredString(data[0], "id");
+        }
+
+        return Guid.TryParse(siteId, out var siteGuid)
+            ? siteGuid.ToString()
+            : throw new ArgumentException("Site ID must be a UUID.");
     }
 
     private static async Task<AccessPointHealth> ReadAccessPointHealthAsync(

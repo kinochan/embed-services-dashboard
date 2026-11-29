@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EmbedDashboard.StartupSmoke")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+10b02cac6d305b687fe3b4233feba0ab7fb75b9d")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e296fecdcc477850022c1ea3b63e102aca6741ed")]
 [assembly: System.Reflection.AssemblyProductAttribute("EmbedDashboard.StartupSmoke")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EmbedDashboard.StartupSmoke")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -1,0 +1,15 @@
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.GeneratedMSBuildEditorConfig.editorconfig
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.AssemblyInfoInputs.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.AssemblyInfo.cs
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.csproj.CoreCompileInputs.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.sourcelink.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/bin/Debug/net10.0/EmbedDashboard.UnifiTests
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/bin/Debug/net10.0/EmbedDashboard.UnifiTests.deps.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/bin/Debug/net10.0/EmbedDashboard.UnifiTests.runtimeconfig.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/bin/Debug/net10.0/EmbedDashboard.UnifiTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/bin/Debug/net10.0/EmbedDashboard.UnifiTests.pdb
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/refint/EmbedDashboard.UnifiTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.pdb
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.genruntimeconfig.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/ref/EmbedDashboard.UnifiTests.dll

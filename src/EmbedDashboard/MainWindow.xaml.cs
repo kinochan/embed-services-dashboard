@@ -48,6 +48,7 @@ public partial class MainWindow : Window
     private bool _accessPointPingBusy;
     private bool _accessPointRangeScanned;
     private bool _unifiCheckBusy;
+    private bool _accessPointUnifiBusy;
     private DashboardTheme _themeMode = DashboardTheme.Dark;
     private DashboardTheme _effectiveTheme = DashboardTheme.Dark;
     private DateTime? _lastScan;
@@ -445,6 +446,9 @@ public partial class MainWindow : Window
     private async void CheckUnifi_Click(object sender, RoutedEventArgs e) =>
         await CheckUnifiAsync();
 
+    private async void CheckAccessPointsUnifi_Click(object sender, RoutedEventArgs e) =>
+        await CheckAccessPointsUnifiAsync();
+
     private async void DetectLocalUnifi_Click(object sender, RoutedEventArgs e) =>
         await DetectLocalUnifiAsync();
 
@@ -474,11 +478,17 @@ public partial class MainWindow : Window
                 $"AP range: {_readerNetworkSettings.RangeStart} - {_readerNetworkSettings.RangeEnd}",
                 $"Access points: {AccessPointTotal.Text}   Online: {AccessPointOnlineCount.Text}   Offline: {AccessPointOfflineCount.Text}",
                 "",
-                string.Join('\t', new[] { "Status", "IP", "Name", "Ping", "Last seen", "Since" })
+                string.Join('\t', new[] { "Ping status", "IP", "Name", "Ping", "UniFi match", "UniFi name",
+                    "UniFi status", "Model", "Firmware", "Uptime", "CPU", "Memory", "Uplink",
+                    "2.4 GHz", "5 GHz", "AP radio TX retries", "Configured SSIDs / VLANs", "Last seen", "Since" })
             };
             lines.AddRange(AccessPointRows.Select(row => string.Join('\t', new[]
             {
-                row.Status, row.Ip, row.Name, row.Ping, row.LastSeen, row.Since
+                row.Status, row.Ip, row.Name, row.Ping, row.UnifiMatch, row.Unifi?.Name ?? "",
+                row.Unifi?.State ?? "", row.Unifi?.Model ?? "", row.Unifi?.Firmware ?? "", row.Unifi?.Uptime ?? "",
+                row.Unifi?.Cpu ?? "", row.Unifi?.Memory ?? "", row.Unifi?.Traffic ?? "",
+                row.Unifi?.Radio24 ?? "", row.Unifi?.Radio5 ?? "", row.Unifi?.Retries ?? "",
+                row.Unifi?.Networks ?? "", row.LastSeen, row.Since
             })));
             Clipboard.SetText(string.Join(Environment.NewLine, lines));
             AccessPointsStatusText.Text = "Access point list copied to the clipboard.";
@@ -774,6 +784,152 @@ public partial class MainWindow : Window
             : $"{_readerView.Cast<ReaderRow>().Count()} shown of {ReaderRows.Count}";
     }
 
+    private readonly record struct UnifiConnection(
+        string Origin, string ApiKey, string Site, string Fingerprint, bool SkipCertificateValidation);
+
+    private bool TryGetUnifiConnection(out UnifiConnection connection, out string error)
+    {
+        connection = default;
+        if (string.IsNullOrWhiteSpace(_readerNetworkSettings.EncryptedApiKey))
+        {
+            error = "Save a UniFi Network API key in the Readers view first.";
+            return false;
+        }
+
+        try
+        {
+            var origin = UnifiNetworkClient.ValidateConsoleOrigin(UnifiOriginInput.Text)
+                .GetLeftPart(UriPartial.Authority);
+            var fingerprint = UnifiNetworkClient.NormalizeFingerprint(UnifiFingerprintInput.Text);
+            var site = UnifiSiteInput.Text.Trim();
+            var skip = SkipUnifiCertificateValidation.IsChecked == true;
+            if (site.Length > 0 && !Guid.TryParse(site, out _))
+                throw new ArgumentException("Site ID must be a UUID.");
+            if (fingerprint.Length > 0 && skip)
+                throw new ArgumentException("Remove the fingerprint or uncheck Skip certificate verification.");
+
+            var key = ReaderNetworkSettingsStore.DecryptApiKey(_readerNetworkSettings.EncryptedApiKey);
+            if (skip && MessageBox.Show(this,
+                    $"The certificate for {origin} will not be verified. An impersonating device could receive " +
+                    "your API key and network information.\n\nContinue with this check?",
+                    "Unverified UniFi Connection", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                error = "UniFi check cancelled.";
+                return false;
+            }
+
+            connection = new UnifiConnection(origin, key, site, fingerprint, skip);
+            error = string.Empty;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    private async Task CheckAccessPointsUnifiAsync()
+    {
+        if (_accessPointUnifiBusy)
+            return;
+        if (!TryGetUnifiConnection(out var connection, out var error))
+        {
+            AccessPointsUnifiStatusText.Text = error;
+            return;
+        }
+
+        _accessPointUnifiBusy = true;
+        AccessPointsUnifiButton.IsEnabled = false;
+        AccessPointsUnifiStatusText.Text = "Loading adopted APs and their UniFi details...";
+        var originalRows = AccessPointRows.ToArray();
+        var originText = UnifiOriginInput.Text;
+        var siteText = UnifiSiteInput.Text;
+        var fingerprintText = UnifiFingerprintInput.Text;
+        var skipVerification = SkipUnifiCertificateValidation.IsChecked;
+        var encryptedKey = _readerNetworkSettings.EncryptedApiKey;
+        try
+        {
+            var result = await _unifiNetworkClient.GetAccessPointsAsync(
+                connection.Origin, connection.ApiKey, connection.Site, connection.Fingerprint,
+                connection.SkipCertificateValidation);
+            if (originText != UnifiOriginInput.Text || siteText != UnifiSiteInput.Text ||
+                fingerprintText != UnifiFingerprintInput.Text ||
+                skipVerification != SkipUnifiCertificateValidation.IsChecked ||
+                encryptedKey != _readerNetworkSettings.EncryptedApiKey ||
+                !originalRows.SequenceEqual(AccessPointRows))
+            {
+                AccessPointsUnifiStatusText.Text =
+                    "UniFi settings or the AP list changed during the check. Results were discarded; check again.";
+                return;
+            }
+
+            var groups = result.Devices.GroupBy(device => device.Ip, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+            var rows = AccessPointRows.ToDictionary(row => row.Ip, StringComparer.OrdinalIgnoreCase);
+            foreach (var row in AccessPointRows)
+            {
+                row.Unifi = null;
+                row.UnifiMatch = "Not in UniFi";
+            }
+
+            var added = false;
+            var ambiguous = 0;
+            foreach (var (ip, devices) in groups)
+            {
+                if (devices.Length != 1)
+                {
+                    ambiguous++;
+                    if (rows.TryGetValue(ip, out var existing))
+                        existing.UnifiMatch = "Duplicate UniFi IP";
+                    continue;
+                }
+
+                if (!rows.TryGetValue(ip, out var row))
+                {
+                    row = new AccessPointRow(ip, "", "");
+                    AccessPointRows.Add(row);
+                    rows.Add(ip, row);
+                    added = true;
+                }
+
+                row.Unifi = devices[0];
+                row.UnifiMatch = "IP match";
+            }
+
+            UpdateAccessPointCounts();
+            var notes = new List<string>(result.Warnings);
+            if (ambiguous > 0)
+                notes.Add($"{ambiguous} duplicate UniFi IP(s) could not be matched.");
+            if (added)
+            {
+                try
+                {
+                    SaveReaderNetworkSettings();
+                }
+                catch (Exception exception)
+                {
+                    notes.Add($"Could not save newly discovered APs: {exception.Message}");
+                }
+            }
+
+            var tls = connection.SkipCertificateValidation ? " Certificate unverified." : "";
+            var warnings = notes.Count > 0 ? $" Warnings: {string.Join("; ", notes)}" : "";
+            AccessPointsUnifiStatusText.Text =
+                $"UniFi checked at {DateTime.Now:HH:mm:ss}; site {result.SiteId}. " +
+                $"{result.Devices.Count} AP(s). Matches use IP and are not identity verification.{tls}{warnings}";
+        }
+        catch (Exception exception)
+        {
+            AccessPointsUnifiStatusText.Text = $"UniFi AP check failed: {exception.Message} Previous results may be stale.";
+        }
+        finally
+        {
+            _accessPointUnifiBusy = false;
+            AccessPointsUnifiButton.IsEnabled = true;
+        }
+    }
+
     private async Task CheckUnifiAsync()
     {
         if (_unifiCheckBusy)
@@ -787,49 +943,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_readerNetworkSettings.EncryptedApiKey))
+        if (!TryGetUnifiConnection(out var connection, out var error))
         {
-            UnifiStatusText.Text = "Save a UniFi Network API key before checking clients.";
-            return;
-        }
-
-        Uri origin;
-        string fingerprint;
-        string apiKey;
-        try
-        {
-            origin = UnifiNetworkClient.ValidateConsoleOrigin(UnifiOriginInput.Text);
-            fingerprint = UnifiNetworkClient.NormalizeFingerprint(UnifiFingerprintInput.Text);
-            apiKey = ReaderNetworkSettingsStore.DecryptApiKey(_readerNetworkSettings.EncryptedApiKey);
-            if (!string.IsNullOrWhiteSpace(UnifiSiteInput.Text) &&
-                !Guid.TryParse(UnifiSiteInput.Text.Trim(), out _))
-            {
-                throw new ArgumentException("Site ID must be a UUID.");
-            }
-        }
-        catch (Exception exception)
-        {
-            UnifiStatusText.Text = exception.Message;
-            return;
-        }
-
-        var skipCertificateValidation = SkipUnifiCertificateValidation.IsChecked == true;
-        if (fingerprint.Length > 0 && skipCertificateValidation)
-        {
-            UnifiStatusText.Text = "Remove the certificate fingerprint or uncheck Skip certificate verification.";
-            return;
-        }
-
-        if (skipCertificateValidation &&
-            MessageBox.Show(
-                this,
-                $"The certificate for {origin.GetLeftPart(UriPartial.Authority)} will not be verified. " +
-                "An impersonating device could receive your API key and reader information.\n\nContinue with this check?",
-                "Unverified UniFi Connection",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning) != MessageBoxResult.Yes)
-        {
-            UnifiStatusText.Text = "UniFi check cancelled.";
+            UnifiStatusText.Text = error;
             return;
         }
 
@@ -867,18 +983,18 @@ public partial class MainWindow : Window
         _unifiCheckBusy = true;
         CheckUnifiButton.IsEnabled = false;
         var generation = _readerGeneration;
-        UnifiStatusText.Text = skipCertificateValidation
+        UnifiStatusText.Text = connection.SkipCertificateValidation
             ? $"Checking {ips.Length} reader IPs with UniFi (certificate unverified)..."
             : $"Checking {ips.Length} reader IPs with UniFi...";
         try
         {
             var result = await _unifiNetworkClient.CheckClientsAsync(
-                origin.GetLeftPart(UriPartial.Authority),
-                apiKey,
-                UnifiSiteInput.Text.Trim(),
+                connection.Origin,
+                connection.ApiKey,
+                connection.Site,
                 ips,
-                fingerprint,
-                skipCertificateValidation);
+                connection.Fingerprint,
+                connection.SkipCertificateValidation);
             if (generation != _readerGeneration)
             {
                 throw new InvalidOperationException("The reader list changed during the check. Run Check UniFi again.");
@@ -909,7 +1025,7 @@ public partial class MainWindow : Window
                 .Select(match => $"{match.AccessPoint}: {match.HealthError}")
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
-            var certificateNote = skipCertificateValidation ? " Certificate unverified." : string.Empty;
+            var certificateNote = connection.SkipCertificateValidation ? " Certificate unverified." : string.Empty;
             var healthNote = healthErrors.Length > 0
                 ? $" AP health errors: {string.Join("; ", healthErrors)}"
                 : string.Empty;
