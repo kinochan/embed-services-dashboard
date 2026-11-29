@@ -39,7 +39,7 @@
                 <TextBlock Text="EMBED Services Dashboard"
                            FontSize="24"
                            FontWeight="SemiBold" />
-                <TextBlock Text="Service status, history, Windows events, and health summary"
+                <TextBlock Text="Service, SQL, reader, access point, and system health"
                            Margin="0,4,0,0"
                            Foreground="{DynamicResource TextSecondary}" />
             </StackPanel>
@@ -128,6 +128,487 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>
+            </TabItem>
+
+            <TabItem Header="Readers" Tag="Readers">
+                <TabControl x:Name="ReaderSections"
+                            Margin="8"
+                            SelectionChanged="ReaderSections_SelectionChanged">
+                    <TabItem Header="Readers">
+                        <Grid Margin="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="Copy"
+                                                Margin="6,0,0,0"
+                                                Padding="12,6"
+                                                Click="CopyReaders_Click" />
+                                        <Button x:Name="ReadersRefreshButton"
+                                                Content="Refresh"
+                                                Margin="6,0,0,0"
+                                                Padding="12,6"
+                                                Click="RefreshReaders_Click" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReadersStatusText"
+                                               VerticalAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               Text="Reader data loads when you open this tab." />
+                                </DockPanel>
+                            </Border>
+
+                            <Grid Grid.Row="1" Margin="0,10,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="SWIPER UNITS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersSwiperCount" Text="—" Foreground="{DynamicResource Accent}" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock x:Name="ReadersSwiperNote" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="READER UNITS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersUnitCount" Text="—" Foreground="{DynamicResource Accent}" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock x:Name="ReadersOnlineNote" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="STS READERS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersStsCount" Text="—" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="reader units" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="3"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="STP READERS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersStpCount" Text="—" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="reader units" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="4"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="PAUSED" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersPausedCount" Text="—" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="active swiper units" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Grid.Row="2"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8"
+                                    Margin="0,6,0,0">
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Search"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox x:Name="ReaderSearchInput"
+                                             Width="190"
+                                             Margin="0,0,12,0"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="Description, Game Id, Reader Id or IP"
+                                             TextChanged="ReaderFilter_Changed" />
+                                    <TextBlock Text="Type"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <ComboBox x:Name="ReaderTypeFilter"
+                                              Width="90"
+                                              SelectedIndex="0"
+                                              Margin="0,0,12,0"
+                                              SelectionChanged="ReaderFilter_Changed">
+                                        <ComboBoxItem Content="All" />
+                                        <ComboBoxItem Content="STS" />
+                                        <ComboBoxItem Content="STP" />
+                                    </ComboBox>
+                                    <CheckBox x:Name="ShowRetiredReaders"
+                                              Content="Show retired"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,12,0"
+                                              Checked="ReaderFilter_Changed"
+                                              Unchecked="ReaderFilter_Changed" />
+                                    <TextBlock x:Name="ReaderVisibleCount"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                </WrapPanel>
+                            </Border>
+
+                            <Border Grid.Row="3"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10"
+                                    Margin="0,6,0,0">
+                                <StackPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Local UniFi HTTPS"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <TextBox x:Name="UnifiOriginInput"
+                                                 Width="190"
+                                                 Margin="0,0,10,0"
+                                                 VerticalContentAlignment="Center"
+                                                 TextChanged="UnifiOrigin_Changed"
+                                                 ToolTip="Local console origin, for example https://192.168.1.1" />
+                                        <TextBlock Text="Site ID"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBox x:Name="UnifiSiteInput"
+                                                 Width="150"
+                                                 Margin="0,0,10,0"
+                                                 VerticalContentAlignment="Center" />
+                                        <TextBlock Text="API key"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <PasswordBox x:Name="UnifiApiKeyInput"
+                                                     Width="150"
+                                                     Margin="0,0,8,0"
+                                                     VerticalContentAlignment="Center" />
+                                        <Button Content="Save Key"
+                                                Padding="10,5"
+                                                Margin="0,0,5,0"
+                                                Click="SaveUnifiKey_Click" />
+                                        <Button Content="Remove Key"
+                                                Padding="10,5"
+                                                Margin="0,0,10,0"
+                                                Click="RemoveUnifiKey_Click" />
+                                        <Button x:Name="CheckUnifiButton"
+                                                Content="Check UniFi"
+                                                Padding="10,5"
+                                                Margin="0,0,5,0"
+                                                Click="CheckUnifi_Click" />
+                                        <Button x:Name="DetectLocalUnifiButton"
+                                                Content="Detect Local UniFi"
+                                                Padding="10,5"
+                                                Click="DetectLocalUnifi_Click" />
+                                        <TextBlock x:Name="UnifiKeyStatusText"
+                                                   VerticalAlignment="Center"
+                                                   Margin="8,0,0,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Certificate SHA-256"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBox x:Name="UnifiFingerprintInput"
+                                                 Width="300"
+                                                 Margin="0,0,8,0"
+                                                 VerticalContentAlignment="Center"
+                                                 ToolTip="Use an independently verified certificate fingerprint for a self-signed console." />
+                                        <Button x:Name="DetectUnifiCertificateButton"
+                                                Content="Detect Certificate"
+                                                Padding="10,5"
+                                                Margin="0,0,10,0"
+                                                Click="DetectUnifiCertificate_Click" />
+                                        <CheckBox x:Name="SkipUnifiCertificateValidation"
+                                                  Content="Skip certificate verification (unsafe)"
+                                                  VerticalAlignment="Center"
+                                                  Foreground="{DynamicResource OtherColor}" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="UnifiStatusText"
+                                               Margin="0,7,0,0"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextWrapping="Wrap"
+                                               Text="Use a local console address. Save the API key here; IP matches are unverified." />
+                                </StackPanel>
+                            </Border>
+
+                            <DataGrid x:Name="ReadersGrid"
+                                      Grid.Row="4"
+                                      Margin="0,8,0,0"
+                                      AutoGenerateColumns="False"
+                                      IsReadOnly="True"
+                                      CanUserAddRows="False"
+                                      CanUserSortColumns="True"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      Background="{DynamicResource PanelBackground}"
+                                      Foreground="{DynamicResource TextPrimary}"
+                                      RowBackground="{DynamicResource PanelSurface}"
+                                      AlternatingRowBackground="{DynamicResource PanelAlternating}"
+                                      BorderThickness="0">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="60" />
+                                    <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" />
+                                    <DataGridTextColumn Header="Game Id" Binding="{Binding GameId}" Width="130" />
+                                    <DataGridTextColumn Header="Reader Id" Binding="{Binding ReaderId}" Width="100" />
+                                    <DataGridTextColumn Header="IP address" Binding="{Binding Ip}" Width="115" />
+                                    <DataGridTextColumn Header="Paused" Binding="{Binding Paused}" Width="65" />
+                                    <DataGridTextColumn Header="Online" Binding="{Binding Online}" Width="85">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Online}" Value="Online">
+                                                        <Setter Property="Foreground" Value="{DynamicResource RunningColor}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Online}" Value="No reply">
+                                                        <Setter Property="Foreground" Value="{DynamicResource StoppedColor}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Last comms" Binding="{Binding LastComms}" Width="130" />
+                                    <DataGridTextColumn Header="UniFi match" Binding="{Binding UnifiStatus}" Width="125" />
+                                    <DataGridTextColumn Header="UniFi AP" Binding="{Binding UnifiAp}" Width="135" />
+                                    <DataGridTextColumn Header="UniFi MAC" Binding="{Binding UnifiMac}" Width="135" />
+                                    <DataGridTextColumn Header="AP uptime" Binding="{Binding UnifiApUptime}" Width="120" />
+                                    <DataGridTextColumn Header="AP radio TX retries" Binding="{Binding UnifiApRetries}" Width="190" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Access Points">
+                        <Grid Margin="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="Open UniFi"
+                                                Padding="12,6"
+                                                Margin="5,0,0,0"
+                                                Click="OpenUnifi_Click" />
+                                        <Button x:Name="RescanAccessPointsButton"
+                                                Content="Rescan Range"
+                                                Padding="12,6"
+                                                Margin="5,0,0,0"
+                                                Click="RescanAccessPoints_Click" />
+                                        <Button x:Name="PingAccessPointsButton"
+                                                Content="Ping Now"
+                                                Padding="12,6"
+                                                Margin="5,0,0,0"
+                                                Click="PingAccessPoints_Click" />
+                                        <Button Content="Copy"
+                                                Padding="12,6"
+                                                Margin="5,0,0,0"
+                                                Click="CopyAccessPoints_Click" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="AccessPointsStatusText"
+                                               VerticalAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               Text="Ping an IPv4 range to find and monitor access points." />
+                                </DockPanel>
+                            </Border>
+
+                            <Grid Grid.Row="1" Margin="0,10,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="ACCESS POINTS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="AccessPointTotal" Text="0" Foreground="{DynamicResource Accent}" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock x:Name="AccessPointRangeNote" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="3,0">
+                                    <StackPanel>
+                                        <TextBlock Text="ONLINE" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="AccessPointOnlineCount" Text="0" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="answering ping" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="OFFLINE" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="AccessPointOfflineCount" Text="0" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="previously found" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Grid.Row="2"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8"
+                                    Margin="0,6,0,0">
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Range"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox x:Name="AccessPointRangeStart"
+                                             Width="105"
+                                             Margin="0,0,5,0"
+                                             VerticalContentAlignment="Center" />
+                                    <TextBlock Text="to"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,5,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox x:Name="AccessPointRangeEnd"
+                                             Width="105"
+                                             Margin="0,0,12,0"
+                                             VerticalContentAlignment="Center" />
+                                    <TextBlock Text="Ping every"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox x:Name="AccessPointPingSeconds"
+                                             Width="45"
+                                             Margin="0,0,4,0"
+                                             VerticalContentAlignment="Center" />
+                                    <TextBlock Text="sec"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,12,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="UniFi address"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox x:Name="AccessPointUnifiAddress"
+                                             Width="200"
+                                             Margin="0,0,8,0"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="Browser address, such as https://localhost:8443 or https://unifi.ui.com" />
+                                    <Button Content="Save"
+                                            Padding="10,5"
+                                            Click="SaveAccessPointSettings_Click" />
+                                </WrapPanel>
+                            </Border>
+
+                            <DataGrid x:Name="AccessPointsGrid"
+                                      Grid.Row="3"
+                                      Margin="0,8,0,0"
+                                      AutoGenerateColumns="False"
+                                      IsReadOnly="True"
+                                      CanUserAddRows="False"
+                                      CanUserSortColumns="True"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      Background="{DynamicResource PanelBackground}"
+                                      Foreground="{DynamicResource TextPrimary}"
+                                      RowBackground="{DynamicResource PanelSurface}"
+                                      AlternatingRowBackground="{DynamicResource PanelAlternating}"
+                                      BorderThickness="0">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="95">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Status}" Value="Online">
+                                                        <Setter Property="Foreground" Value="{DynamicResource RunningColor}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Status}" Value="Offline">
+                                                        <Setter Property="Foreground" Value="{DynamicResource StoppedColor}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="IP address" Binding="{Binding Ip}" Width="125" SortMemberPath="SortKey" />
+                                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
+                                    <DataGridTextColumn Header="Ping" Binding="{Binding Ping}" Width="75" />
+                                    <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen}" Width="145" />
+                                    <DataGridTextColumn Header="Since" Binding="{Binding Since}" Width="145" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <Border Grid.Row="4"
+                                    Background="{DynamicResource ControlBackground}"
+                                    BorderBrush="{DynamicResource ControlBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8"
+                                    Margin="0,8,0,0">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                        <Button Content="Continuous Ping"
+                                                Padding="12,6"
+                                                Margin="0,0,6,0"
+                                                Click="ContinuousPingAccessPoint_Click" />
+                                        <Button Content="Forget"
+                                                Padding="12,6"
+                                                Click="ForgetAccessPoint_Click" />
+                                    </StackPanel>
+                                    <TextBlock Text="Select an AP first. Forget removes it from the known list; a future range scan can find it again."
+                                               VerticalAlignment="Center"
+                                               Margin="12,0,0,0"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextWrapping="Wrap" />
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
             </TabItem>
 
             <TabItem Header="SQL" Tag="Sql">
