@@ -1,9 +1,10 @@
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
 $file = Join-Path (Split-Path $PSScriptRoot -Parent) 'EMBED_Services_Dashboard.ps1'
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw ($errors | Out-String) }
-foreach ($name in @('Set-UnifiApiKey', 'Get-UnifiApiKey')) {
+foreach ($name in @('Initialize-UnifiConfig', 'Set-UnifiApiKey', 'Get-UnifiApiKey')) {
     $definition = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     if (-not $definition) { throw "Missing $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -17,6 +18,11 @@ function Save-Config {
     $script:savedJson = @{ Unifi = $script:UnifiConfig } | ConvertTo-Json
 }
 function Assert($condition, [string]$message) { if (-not $condition) { throw $message } }
+Initialize-UnifiConfig ([pscustomobject]@{})
+Assert ($script:UnifiConfig -is [hashtable] -and $script:UnifiConfig.ApiKeyEnc -eq '') 'Missing UniFi config must preserve the default settings'
+Initialize-UnifiConfig ([pscustomobject]@{ Unifi = [pscustomobject]@{ ApiKeyEnc = 'stored-value' } })
+Assert ($script:UnifiConfig -is [hashtable] -and $script:UnifiConfig.ApiKeyEnc -eq 'stored-value') 'Existing UniFi config must load into the settings hashtable'
+$script:UnifiConfig.ApiKeyEnc = ''
 $key = ConvertTo-SecureString 'first-test-key' -AsPlainText -Force
 try { Set-UnifiApiKey $key $false } finally { $key.Dispose() }
 Assert ($script:savedJson -notmatch 'first-test-key') 'Saved config must not contain the plaintext key'

@@ -3315,12 +3315,15 @@ function Apply-Filter {
 # ------------------------------------------------------------
 # CONFIG + SLIDER INITIALIZATION
 # ------------------------------------------------------------
-$config = Load-Config
-$unifiConfig = $config.PSObject.Properties['Unifi']
-if ($unifiConfig -and $unifiConfig.Value) {
-    $savedKey = $unifiConfig.Value.PSObject.Properties['ApiKeyEnc']
-    if ($savedKey -and $null -ne $savedKey.Value) { $script:UnifiConfig['ApiKeyEnc'] = [string]$savedKey.Value }
+function Initialize-UnifiConfig($config) {
+    $unifiProperty = $config.PSObject.Properties['Unifi']
+    if ($unifiProperty -and $unifiProperty.Value) {
+        $savedKey = $unifiProperty.Value.PSObject.Properties['ApiKeyEnc']
+        if ($savedKey -and $null -ne $savedKey.Value) { $script:UnifiConfig['ApiKeyEnc'] = [string]$savedKey.Value }
+    }
 }
+$config = Load-Config
+Initialize-UnifiConfig $config
 $dp = $config.PSObject.Properties['DisabledServices']
 if ($dp -and $dp.Value) {
     foreach ($n in @($dp.Value)) { $script:DisabledServices[[string]$n] = $true }
