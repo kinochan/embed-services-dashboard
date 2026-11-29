@@ -12,6 +12,12 @@ On Windows with the .NET 10 SDK, build it with:
 dotnet build .\src\EmbedDashboard\EmbedDashboard.csproj
 ```
 
+On Windows, run the startup and reader-filter smoke check with:
+
+```powershell
+dotnet run --project .\tests\EmbedDashboard.StartupSmoke\EmbedDashboard.StartupSmoke.csproj
+```
+
 To publish a self-contained 64-bit Windows build that does not require PowerShell or a separately installed .NET runtime:
 
 ```powershell

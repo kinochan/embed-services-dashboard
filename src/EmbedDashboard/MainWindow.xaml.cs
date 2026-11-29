@@ -83,6 +83,7 @@ public partial class MainWindow : Window
         AccessPointsGrid.ItemsSource = AccessPointRows;
         _eventView.Filter = IsEventVisible;
         _readerView.Filter = IsReaderVisible;
+        UpdateReaderVisibleCount();
         try
         {
             _sqlSettings = _sqlSettingsStore.Load();
@@ -327,7 +328,12 @@ public partial class MainWindow : Window
 
     private void ReaderFilter_Changed(object sender, RoutedEventArgs e)
     {
-        _readerView?.Refresh();
+        if (_readerView is null)
+        {
+            return;
+        }
+
+        _readerView.Refresh();
         UpdateReaderVisibleCount();
     }
 
