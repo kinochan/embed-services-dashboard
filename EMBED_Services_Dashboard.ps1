@@ -1058,7 +1058,6 @@ function Save-Config {
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Last comms"   Binding="{Binding LastComms}"   Width="135"/>
-                <DataGridTextColumn Header="UniFi match"  Binding="{Binding UnifiStatus}" Width="150"/>
                 <DataGridTextColumn Header="UniFi AP"     Binding="{Binding UnifiAp}"     Width="150"/>
                 <DataGridTextColumn Header="UniFi MAC"    Binding="{Binding UnifiMac}"    Width="145"/>
                 <DataGridTextColumn Header="AP uptime"    Binding="{Binding UnifiApUptime}" Width="120"/>
