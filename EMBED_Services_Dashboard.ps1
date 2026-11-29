@@ -221,6 +221,7 @@ $script:SwJob          = $null
 $script:SwLog          = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'   # progress lines from the software job
 $script:SwTimeoutMin   = 30                                        # give up waiting on an installer after this long
 $script:ApConfig       = @{ RangeStart = '10.10.8.2'; RangeEnd = '10.10.8.254'; PingSecs = 60; UnifiUrl = 'https://localhost:8443' }   # saved to config.json
+$script:UnifiConfig    = @{ ApiKeyEnc = '' }
 $script:ApList         = New-Object System.Collections.ObjectModel.ObservableCollection[PSObject]   # Access Points tab (known APs saved)
 $script:ApJob          = $null
 $script:ApCountdown    = 60
@@ -255,6 +256,7 @@ function Load-Config {
     }
 }
 function Save-Config {
+    param([switch]$ThrowOnError)
     $path = "C:\Program Files (x86)\ECS7\config.json"
     try {
         $dir = Split-Path $path -Parent
@@ -268,6 +270,7 @@ function Save-Config {
             }
             DisabledServices = @($script:DisabledServices.Keys)
             Smtp             = $script:SmtpConfig
+            Unifi            = $script:UnifiConfig
             IgnoredHosts     = @($script:IgnoredHosts.Keys)
             AutoAddDiscovered = [bool]$script:AutoAddDiscovered
             Update           = $script:UpdateConfig
@@ -287,6 +290,7 @@ function Save-Config {
         } | ConvertTo-Json -Depth 5 | Set-Content $path -Encoding UTF8
     } catch {
         $statusBar.Text = "Config save failed: $($_.Exception.Message)"
+        if ($ThrowOnError) { throw }
     }
 }
 # ------------------------------------------------------------
@@ -1016,8 +1020,6 @@ function Save-Config {
                 <WrapPanel>
                   <TextBlock Text="UniFi URL:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <TextBox x:Name="txtRdUnifiUrl" Width="190" Margin="0,0,12,0" ToolTip="Local HTTPS console origin, e.g. https://192.168.1.1"/>
-                  <TextBlock Text="API key:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                  <PasswordBox x:Name="pwdRdUnifiKey" Width="150" Margin="0,0,12,0"/>
                   <TextBlock Text="Site ID (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <TextBox x:Name="txtRdUnifiSite" Width="240" Margin="0,0,12,0"/>
                   <Button x:Name="btnRdUnifi" Content="Check UniFi" Style="{StaticResource BtnBlue}"/>
@@ -1026,7 +1028,7 @@ function Save-Config {
                   <TextBlock Text="Certificate SHA-256 (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <TextBox x:Name="txtRdUnifiCert" Width="475" ToolTip="For a self-signed certificate, enter its independently verified SHA-256 fingerprint."/>
                 </WrapPanel>
-                <TextBlock x:Name="txtRdUnifiStatus" Text="Use the local console HTTPS address. The API key stays in this session. IP matches are unverified."
+                <TextBlock x:Name="txtRdUnifiStatus" Text="Use the local console HTTPS address and save the API key in Settings. IP matches are unverified."
                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>
@@ -1520,6 +1522,23 @@ function Save-Config {
           <StackPanel Margin="20,16,20,20">
             <Border Background="#313244" CornerRadius="8" Padding="18" Margin="0,0,0,14">
               <StackPanel>
+                <TextBlock Text="UNIFI API" Foreground="#CBA6F7" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                <TextBlock Text="The API key is encrypted for this Windows user on this computer. Use the same account to run the dashboard."
+                           Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <WrapPanel>
+                  <TextBlock Text="Network API key" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                  <PasswordBox x:Name="pwdUnifiApiKey" Width="320" Margin="0,0,10,0"/>
+                  <TextBlock x:Name="txtUnifiKeyHint" Foreground="#6C7086" FontSize="11" VerticalAlignment="Center"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,10,0,0">
+                  <Button x:Name="btnUnifiKeySave" Content="Save API Key" Style="{StaticResource BtnPurple}" Margin="0,0,8,0"/>
+                  <Button x:Name="btnUnifiKeyClear" Content="Remove Saved Key" Style="{StaticResource BtnBase}" Margin="0,0,8,0"/>
+                  <TextBlock x:Name="txtUnifiKeyStatus" Foreground="#6C7086" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Background="#313244" CornerRadius="8" Padding="18" Margin="0,0,0,14">
+              <StackPanel>
                 <TextBlock Text="SCHEDULES" Foreground="#CBA6F7" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4"/>
                 <TextBlock Text="The device check interval is set on the Devices tab."
                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,14"/>
@@ -1826,6 +1845,11 @@ $btnUpdSave       = Get-Ctrl 'btnUpdSave'
 $btnUpdCheck      = Get-Ctrl 'btnUpdCheck'
 $btnUpdInstall    = Get-Ctrl 'btnUpdInstall'
 $txtUpdStatus     = Get-Ctrl 'txtUpdStatus'
+$pwdUnifiApiKey   = Get-Ctrl 'pwdUnifiApiKey'
+$txtUnifiKeyHint  = Get-Ctrl 'txtUnifiKeyHint'
+$txtUnifiKeyStatus = Get-Ctrl 'txtUnifiKeyStatus'
+$btnUnifiKeySave  = Get-Ctrl 'btnUnifiKeySave'
+$btnUnifiKeyClear = Get-Ctrl 'btnUnifiKeyClear'
 $btnSnapshot      = New-Object System.Windows.Controls.Button   # top-bar Snapshot button removed in v2.22 - not on screen
 $btnDevServices   = New-Object System.Windows.Controls.Button   # not on screen - triggered from the expanded device row
 $pnlRemote        = Get-Ctrl 'pnlRemote'
@@ -1962,7 +1986,6 @@ $chkRdRetired     = Get-Ctrl 'chkRdRetired'
 $txtRdCount       = Get-Ctrl 'txtRdCount'
 $dgReaders        = Get-Ctrl 'dgReaders'
 $txtRdUnifiUrl    = Get-Ctrl 'txtRdUnifiUrl'
-$pwdRdUnifiKey    = Get-Ctrl 'pwdRdUnifiKey'
 $txtRdUnifiSite   = Get-Ctrl 'txtRdUnifiSite'
 $txtRdUnifiCert   = Get-Ctrl 'txtRdUnifiCert'
 $btnRdUnifi       = Get-Ctrl 'btnRdUnifi'
@@ -3293,6 +3316,11 @@ function Apply-Filter {
 # CONFIG + SLIDER INITIALIZATION
 # ------------------------------------------------------------
 $config = Load-Config
+$unifiConfig = $config.PSObject.Properties['Unifi']
+if ($unifiConfig -and $unifiConfig.Value) {
+    $savedKey = $unifiConfig.Value.PSObject.Properties['ApiKeyEnc']
+    if ($savedKey -and $null -ne $savedKey.Value) { $script:UnifiConfig['ApiKeyEnc'] = [string]$savedKey.Value }
+}
 $dp = $config.PSObject.Properties['DisabledServices']
 if ($dp -and $dp.Value) {
     foreach ($n in @($dp.Value)) { $script:DisabledServices[[string]$n] = $true }
@@ -3546,6 +3574,58 @@ function Invoke-BulkAction([string]$Action) {
 $btnStartAll.Add_Click({   Invoke-BulkAction 'Start' })
 $btnStopAll.Add_Click({    Invoke-BulkAction 'Stop' })
 $btnRestartAll.Add_Click({ Invoke-BulkAction 'Restart' })
+# ------------------------------------------------------------
+# UNIFI API KEY SETTINGS
+# ------------------------------------------------------------
+function Update-UnifiKeyHint {
+    $txtUnifiKeyHint.Text = if ([string]$script:UnifiConfig['ApiKeyEnc']) { 'Saved - enter a new key to replace' } else { 'No key saved' }
+}
+function Set-UnifiApiKey([System.Security.SecureString]$key, [bool]$remove) {
+    $previous = [string]$script:UnifiConfig['ApiKeyEnc']
+    if ($remove) { $encrypted = '' }
+    elseif ($key -and $key.Length -gt 0) { $encrypted = ConvertFrom-SecureString $key }
+    else { throw 'Enter an API key to save.' }
+    $script:UnifiConfig['ApiKeyEnc'] = $encrypted
+    try { Save-Config -ThrowOnError }
+    catch { $script:UnifiConfig['ApiKeyEnc'] = $previous; throw }
+}
+function Get-UnifiApiKey {
+    $encrypted = [string]$script:UnifiConfig['ApiKeyEnc']
+    if (-not $encrypted) { throw 'Save a UniFi Network API key in Settings first.' }
+    $secure = $null
+    try {
+        $secure = ConvertTo-SecureString $encrypted
+        return (New-Object System.Net.NetworkCredential('', $secure)).Password
+    } catch { throw 'Cannot decrypt the saved UniFi API key. Save it again in Settings using this Windows account.' }
+    finally { if ($secure) { $secure.Dispose() } }
+}
+$btnUnifiKeySave.Add_Click({
+    $secure = $pwdUnifiApiKey.SecurePassword
+    try {
+        Set-UnifiApiKey $secure $false
+        $pwdUnifiApiKey.Clear()
+        Update-UnifiKeyHint
+        $txtUnifiKeyStatus.Text = 'API key saved.'
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#A6E3A1'
+    } catch {
+        $txtUnifiKeyStatus.Text = "Could not save API key: $($_.Exception.Message)"
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#F38BA8'
+    } finally { $secure.Dispose() }
+})
+$btnUnifiKeyClear.Add_Click({
+    if ([System.Windows.MessageBox]::Show('Remove the saved UniFi API key?', 'Remove API key', 'YesNo', 'Warning') -ne 'Yes') { return }
+    try {
+        Set-UnifiApiKey $null $true
+        $pwdUnifiApiKey.Clear()
+        Update-UnifiKeyHint
+        $txtUnifiKeyStatus.Text = 'Saved API key removed.'
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#A6E3A1'
+    } catch {
+        $txtUnifiKeyStatus.Text = "Could not remove API key: $($_.Exception.Message)"
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#F38BA8'
+    }
+})
+Update-UnifiKeyHint
 # ------------------------------------------------------------
 # ALERTS (SMTP) WIRING
 # ------------------------------------------------------------
@@ -7338,8 +7418,8 @@ function Start-ReaderUnifi {
         $txtRdUnifiStatus.Text = 'Certificate SHA-256 must contain exactly 64 hexadecimal characters.'
         return
     }
-    $key = $pwdRdUnifiKey.Password
-    if (-not $key) { $txtRdUnifiStatus.Text = 'Enter a UniFi Network API key.'; return }
+    try { $key = Get-UnifiApiKey }
+    catch { $txtRdUnifiStatus.Text = $_.Exception.Message; return }
     $site = $txtRdUnifiSite.Text.Trim()
     $siteGuid = [guid]::Empty
     if ($site -and -not [guid]::TryParse($site, [ref]$siteGuid)) { $txtRdUnifiStatus.Text = 'Site ID must be a UUID.'; return }
