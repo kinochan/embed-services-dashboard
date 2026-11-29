@@ -82,14 +82,11 @@ v2.25: Combines the v2.23.11 station snapshots, software deployment, CenterEdge 
     reload from retained daily CSV logs when the dashboard starts.
     v2.25.2: Minor fixes and improvements to station snapshot and log handling. Also removed duplicate sql log entries.
 v2.25.3: Minor fixes and improvements to station snapshot and log handling.
-v2.25.4: Minor fixes and improvements to station snapshot and log handling.
-v2.25.5: Minor fixes and improvements to station snapshot and log handling.
-v2.25.6: Minor fixes and improvements to station snapshot and log handling.
-v2.25.7: Minor fixes and improvements to station snapshot and log handling.
-v2.25.8: Minor fixes and improvements to station snapshot and log handling.
 v2.25.9: Minor fixes and improvements to station snapshot and log handling. added in exe detection and handling.
 v2.25.10: Continued improvements to station snapshot, log handling, and exe detection.
 v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla Server)
+v2.26.0: Added initial support for VLAN monitoring and packet capture capabilities within the dashboard.
+v2.26.4: Minor fixes and improvements to VLAN monitoring and packet capture features.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -123,7 +120,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.25.13'
+$script:AppVersion = '2.26.4'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -225,6 +222,7 @@ $script:SwJob          = $null
 $script:SwLog          = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'   # progress lines from the software job
 $script:SwTimeoutMin   = 30                                        # give up waiting on an installer after this long
 $script:ApConfig       = @{ RangeStart = '10.10.8.2'; RangeEnd = '10.10.8.254'; PingSecs = 60; UnifiUrl = 'https://localhost:8443' }   # saved to config.json
+$script:UnifiConfig    = @{ ApiKeyEnc = ''; CertificateOrigin = ''; CertificateSha256 = '' }
 $script:ApList         = New-Object System.Collections.ObjectModel.ObservableCollection[PSObject]   # Access Points tab (known APs saved)
 $script:ApJob          = $null
 $script:ApCountdown    = 60
@@ -259,6 +257,7 @@ function Load-Config {
     }
 }
 function Save-Config {
+    param([switch]$ThrowOnError)
     $path = "C:\Program Files (x86)\ECS7\config.json"
     try {
         $dir = Split-Path $path -Parent
@@ -272,6 +271,7 @@ function Save-Config {
             }
             DisabledServices = @($script:DisabledServices.Keys)
             Smtp             = $script:SmtpConfig
+            Unifi            = $script:UnifiConfig
             IgnoredHosts     = @($script:IgnoredHosts.Keys)
             AutoAddDiscovered = [bool]$script:AutoAddDiscovered
             Update           = $script:UpdateConfig
@@ -291,6 +291,7 @@ function Save-Config {
         } | ConvertTo-Json -Depth 5 | Set-Content $path -Encoding UTF8
     } catch {
         $statusBar.Text = "Config save failed: $($_.Exception.Message)"
+        if ($ThrowOnError) { throw }
     }
 }
 # ------------------------------------------------------------
@@ -948,6 +949,7 @@ function Save-Config {
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
               <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <Border Grid.Row="0" Background="#181825" Padding="16,9">
@@ -1014,7 +1016,28 @@ function Save-Config {
                 <TextBlock x:Name="txtRdCount" Foreground="#6C7086" FontSize="12" VerticalAlignment="Center"/>
               </WrapPanel>
             </Border>
-            <DataGrid x:Name="dgReaders" Grid.Row="3" Margin="12,8,12,8" CanUserSortColumns="True">
+            <Border Grid.Row="3" Background="#181825" Padding="16,8">
+              <StackPanel>
+                <WrapPanel>
+                  <TextBlock Text="UniFi URL:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiUrl" Text="https://" Width="190" Margin="0,0,12,0" ToolTip="Local HTTPS console origin, e.g. https://192.168.1.1"/>
+                  <TextBlock Text="Site ID (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiSite" Width="240" Margin="0,0,12,0"/>
+                  <Button x:Name="btnRdUnifi" Content="Check UniFi" Style="{StaticResource BtnBlue}"/>
+                  <Button x:Name="btnRdUnifiLocal" Content="Detect Local UniFi" Style="{StaticResource BtnBase}" Margin="6,0,0,0"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,6,0,0">
+                  <TextBlock Text="Certificate SHA-256 (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiCert" Width="475" Margin="0,0,12,0" ToolTip="For a self-signed certificate, enter its independently verified SHA-256 fingerprint."/>
+                  <Button x:Name="btnRdUnifiCert" Content="Detect Certificate" Style="{StaticResource BtnBase}" Margin="0,0,12,0"/>
+                  <CheckBox x:Name="chkRdUnifiInsecure" Content="Skip certificate verification (unsafe)" Foreground="#F9E2AF" VerticalAlignment="Center"
+                            ToolTip="The server identity will not be verified and the API key could be exposed. Applies only to this UniFi check."/>
+                </WrapPanel>
+                <TextBlock x:Name="txtRdUnifiStatus" Text="Use the local console HTTPS address and save the API key in Settings. IP matches are unverified."
+                           Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              </StackPanel>
+            </Border>
+            <DataGrid x:Name="dgReaders" Grid.Row="4" Margin="12,8,12,8" CanUserSortColumns="True">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Type"         Binding="{Binding Type}"        Width="60"/>
                 <DataGridTextColumn Header="Description"  Binding="{Binding Description}" Width="*"/>
@@ -1034,6 +1057,9 @@ function Save-Config {
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Last comms"   Binding="{Binding LastComms}"   Width="135"/>
+                <DataGridTextColumn Header="UniFi match"  Binding="{Binding UnifiStatus}" Width="150"/>
+                <DataGridTextColumn Header="UniFi AP"     Binding="{Binding UnifiAp}"     Width="150"/>
+                <DataGridTextColumn Header="UniFi MAC"    Binding="{Binding UnifiMac}"    Width="145"/>
               </DataGrid.Columns>
             </DataGrid>
           </Grid>
@@ -1501,6 +1527,23 @@ function Save-Config {
           <StackPanel Margin="20,16,20,20">
             <Border Background="#313244" CornerRadius="8" Padding="18" Margin="0,0,0,14">
               <StackPanel>
+                <TextBlock Text="UNIFI API" Foreground="#CBA6F7" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                <TextBlock Text="The API key is encrypted for this Windows user on this computer. Use the same account to run the dashboard."
+                           Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                <WrapPanel>
+                  <TextBlock Text="Network API key" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                  <PasswordBox x:Name="pwdUnifiApiKey" Width="320" Margin="0,0,10,0"/>
+                  <TextBlock x:Name="txtUnifiKeyHint" Foreground="#6C7086" FontSize="11" VerticalAlignment="Center"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,10,0,0">
+                  <Button x:Name="btnUnifiKeySave" Content="Save API Key" Style="{StaticResource BtnPurple}" Margin="0,0,8,0"/>
+                  <Button x:Name="btnUnifiKeyClear" Content="Remove Saved Key" Style="{StaticResource BtnBase}" Margin="0,0,8,0"/>
+                  <TextBlock x:Name="txtUnifiKeyStatus" Foreground="#6C7086" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Background="#313244" CornerRadius="8" Padding="18" Margin="0,0,0,14">
+              <StackPanel>
                 <TextBlock Text="SCHEDULES" Foreground="#CBA6F7" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4"/>
                 <TextBlock Text="The device check interval is set on the Devices tab."
                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,14"/>
@@ -1807,6 +1850,11 @@ $btnUpdSave       = Get-Ctrl 'btnUpdSave'
 $btnUpdCheck      = Get-Ctrl 'btnUpdCheck'
 $btnUpdInstall    = Get-Ctrl 'btnUpdInstall'
 $txtUpdStatus     = Get-Ctrl 'txtUpdStatus'
+$pwdUnifiApiKey   = Get-Ctrl 'pwdUnifiApiKey'
+$txtUnifiKeyHint  = Get-Ctrl 'txtUnifiKeyHint'
+$txtUnifiKeyStatus = Get-Ctrl 'txtUnifiKeyStatus'
+$btnUnifiKeySave  = Get-Ctrl 'btnUnifiKeySave'
+$btnUnifiKeyClear = Get-Ctrl 'btnUnifiKeyClear'
 $btnSnapshot      = New-Object System.Windows.Controls.Button   # top-bar Snapshot button removed in v2.22 - not on screen
 $btnDevServices   = New-Object System.Windows.Controls.Button   # not on screen - triggered from the expanded device row
 $pnlRemote        = Get-Ctrl 'pnlRemote'
@@ -1942,6 +1990,14 @@ $btnRdStp         = Get-Ctrl 'btnRdStp'
 $chkRdRetired     = Get-Ctrl 'chkRdRetired'
 $txtRdCount       = Get-Ctrl 'txtRdCount'
 $dgReaders        = Get-Ctrl 'dgReaders'
+$txtRdUnifiUrl    = Get-Ctrl 'txtRdUnifiUrl'
+$txtRdUnifiSite   = Get-Ctrl 'txtRdUnifiSite'
+$txtRdUnifiCert   = Get-Ctrl 'txtRdUnifiCert'
+$chkRdUnifiInsecure = Get-Ctrl 'chkRdUnifiInsecure'
+$btnRdUnifiLocal  = Get-Ctrl 'btnRdUnifiLocal'
+$btnRdUnifiCert   = Get-Ctrl 'btnRdUnifiCert'
+$btnRdUnifi       = Get-Ctrl 'btnRdUnifi'
+$txtRdUnifiStatus = Get-Ctrl 'txtRdUnifiStatus'
 $tabAps           = Get-Ctrl 'tabAps'
 $txtApStatus      = Get-Ctrl 'txtApStatus'
 $btnApUnifi       = Get-Ctrl 'btnApUnifi'
@@ -3267,7 +3323,17 @@ function Apply-Filter {
 # ------------------------------------------------------------
 # CONFIG + SLIDER INITIALIZATION
 # ------------------------------------------------------------
+function Initialize-UnifiConfig($config) {
+    $unifiProperty = $config.PSObject.Properties['Unifi']
+    if ($unifiProperty -and $unifiProperty.Value) {
+        foreach ($name in @('ApiKeyEnc', 'CertificateOrigin', 'CertificateSha256')) {
+            $saved = $unifiProperty.Value.PSObject.Properties[$name]
+            if ($saved -and $null -ne $saved.Value) { $script:UnifiConfig[$name] = [string]$saved.Value }
+        }
+    }
+}
 $config = Load-Config
+Initialize-UnifiConfig $config
 $dp = $config.PSObject.Properties['DisabledServices']
 if ($dp -and $dp.Value) {
     foreach ($n in @($dp.Value)) { $script:DisabledServices[[string]$n] = $true }
@@ -3521,6 +3587,58 @@ function Invoke-BulkAction([string]$Action) {
 $btnStartAll.Add_Click({   Invoke-BulkAction 'Start' })
 $btnStopAll.Add_Click({    Invoke-BulkAction 'Stop' })
 $btnRestartAll.Add_Click({ Invoke-BulkAction 'Restart' })
+# ------------------------------------------------------------
+# UNIFI API KEY SETTINGS
+# ------------------------------------------------------------
+function Update-UnifiKeyHint {
+    $txtUnifiKeyHint.Text = if ([string]$script:UnifiConfig['ApiKeyEnc']) { 'Saved - enter a new key to replace' } else { 'No key saved' }
+}
+function Set-UnifiApiKey([System.Security.SecureString]$key, [bool]$remove) {
+    $previous = [string]$script:UnifiConfig['ApiKeyEnc']
+    if ($remove) { $encrypted = '' }
+    elseif ($key -and $key.Length -gt 0) { $encrypted = ConvertFrom-SecureString $key }
+    else { throw 'Enter an API key to save.' }
+    $script:UnifiConfig['ApiKeyEnc'] = $encrypted
+    try { Save-Config -ThrowOnError }
+    catch { $script:UnifiConfig['ApiKeyEnc'] = $previous; throw }
+}
+function Get-UnifiApiKey {
+    $encrypted = [string]$script:UnifiConfig['ApiKeyEnc']
+    if (-not $encrypted) { throw 'Save a UniFi Network API key in Settings first.' }
+    $secure = $null
+    try {
+        $secure = ConvertTo-SecureString $encrypted
+        return (New-Object System.Net.NetworkCredential('', $secure)).Password
+    } catch { throw 'Cannot decrypt the saved UniFi API key. Save it again in Settings using this Windows account.' }
+    finally { if ($secure) { $secure.Dispose() } }
+}
+$btnUnifiKeySave.Add_Click({
+    $secure = $pwdUnifiApiKey.SecurePassword
+    try {
+        Set-UnifiApiKey $secure $false
+        $pwdUnifiApiKey.Clear()
+        Update-UnifiKeyHint
+        $txtUnifiKeyStatus.Text = 'API key saved.'
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#A6E3A1'
+    } catch {
+        $txtUnifiKeyStatus.Text = "Could not save API key: $($_.Exception.Message)"
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#F38BA8'
+    } finally { $secure.Dispose() }
+})
+$btnUnifiKeyClear.Add_Click({
+    if ([System.Windows.MessageBox]::Show('Remove the saved UniFi API key?', 'Remove API key', 'YesNo', 'Warning') -ne 'Yes') { return }
+    try {
+        Set-UnifiApiKey $null $true
+        $pwdUnifiApiKey.Clear()
+        Update-UnifiKeyHint
+        $txtUnifiKeyStatus.Text = 'Saved API key removed.'
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#A6E3A1'
+    } catch {
+        $txtUnifiKeyStatus.Text = "Could not remove API key: $($_.Exception.Message)"
+        $txtUnifiKeyStatus.Foreground = ColorBrush '#F38BA8'
+    }
+})
+Update-UnifiKeyHint
 # ------------------------------------------------------------
 # ALERTS (SMTP) WIRING
 # ------------------------------------------------------------
@@ -7031,6 +7149,9 @@ FROM dbo.Reader_Units
 }
 $script:ReaderJob      = $null
 $script:RdPingJob      = $null
+$script:RdUnifiJob     = $null
+$script:RdUnifiDetectJob = $null
+$script:ReaderGeneration = 0
 $script:ReaderRows     = @()
 $script:ReaderInfo     = $null
 $script:LastReaderLoad = [datetime]::MinValue
@@ -7087,6 +7208,9 @@ function Complete-ReaderLoad {
             Paused      = $(if ([int]$s.Paused -eq 1) { 'Yes' } else { 'No' })
             Online      = $(if ($rd -and ([string]$rd.IPAddress).Trim()) { 'Checking...' } else { '' })
             LastComms   = $(if ($s.LastComms) { ([datetime]$s.LastComms).ToString('yyyy-MM-dd HH:mm') } else { '' })
+            UnifiStatus = ''
+            UnifiAp     = ''
+            UnifiMac    = ''
             Retired     = $retired
             IsSwiper    = $true
         }
@@ -7094,6 +7218,8 @@ function Complete-ReaderLoad {
     # Readers not attached to any swiper unit are old readers - leave them out of the list and the counts
     $orphans = @($r.Readers | Where-Object { -not $used.ContainsKey("$($_.Swiper_Id)|$($_.Location_Id)") }).Count
     $script:ReaderRows = @($rows | Sort-Object Description, GameId)
+    $script:ReaderGeneration++
+    if (-not $script:RdUnifiJob) { $txtRdUnifiStatus.Text = 'Reader list refreshed. Check UniFi again for current matches.' }
 
     # Hard counts (retired swiper units left out)
     $active   = @($rows | Where-Object { $_.IsSwiper -and -not $_.Retired })
@@ -7177,12 +7303,394 @@ function Get-ReaderTabText {
         "Server: $env:COMPUTERNAME   Database: $($r.Database) on $($script:GuruSqlServer)",
         "Swiper units: $($txtRdSwipers.Text) ($($txtRdSwipersSub.Text))   Reader units: $($txtRdReaders.Text)   STS: $($txtRdSts.Text)   STP: $($txtRdStp.Text)   Paused: $($txtRdPaused.Text)",
         "",
-        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms') -join "`t")
+        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms','UniFi match','UniFi AP','UniFi MAC') -join "`t")
     )
     foreach ($x in $script:ReaderList) {
-        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms) -join "`t")
+        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms, $x.UnifiStatus, $x.UnifiAp, $x.UnifiMac) -join "`t")
     }
     $lines -join "`r`n"
+}
+function Get-ReaderUnifiOrigin([string]$text) {
+    $uri = $null
+    if (-not [uri]::TryCreate($text.Trim(), [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https' -or
+        $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/') {
+        throw 'Enter an HTTPS console origin only, e.g. https://192.168.1.1.'
+    }
+    if ($uri.Host -eq 'unifi.ui.com') { throw 'Use the local console address, not unifi.ui.com.' }
+    return $uri.GetLeftPart([UriPartial]::Authority)
+}
+$script:ReaderUnifiDetectScript = {
+    param([string]$mode, [string]$origin, [int[]]$ports)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not ('EmbedDashboard.UnifiCertificateProbe' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+namespace EmbedDashboard {
+    public sealed class UnifiProbeResult {
+        public string Fingerprint { get; set; }
+        public string Subject { get; set; }
+        public string Expires { get; set; }
+        public string CertificateErrors { get; set; }
+    }
+    public static class UnifiCertificateProbe {
+        public static UnifiProbeResult Read(string host, int port) {
+            using (var client = new TcpClient()) {
+                if (!client.ConnectAsync(host, port).Wait(5000)) throw new TimeoutException("Connection timed out.");
+                SslPolicyErrors errors = SslPolicyErrors.None;
+                using (var stream = new SslStream(client.GetStream(), false,
+                    delegate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors policyErrors) {
+                        errors = policyErrors;
+                        return certificate != null;
+                    })) {
+                    if (!stream.AuthenticateAsClientAsync(host).Wait(5000)) throw new TimeoutException("TLS handshake timed out.");
+                    using (var certificate = new X509Certificate2(stream.RemoteCertificate))
+                    using (var sha = SHA256.Create()) {
+                        return new UnifiProbeResult {
+                            Fingerprint = BitConverter.ToString(sha.ComputeHash(certificate.RawData)).Replace("-", ""),
+                            Subject = certificate.Subject,
+                            Expires = certificate.NotAfter.ToString("yyyy-MM-dd HH:mm:ss"),
+                            CertificateErrors = errors.ToString()
+                        };
+                    }
+                }
+            }
+        }
+    }
+}
+'@
+    }
+    if ($mode -eq 'Certificate') {
+        $uri = [uri]$origin
+        $result = [EmbedDashboard.UnifiCertificateProbe]::Read($uri.DnsSafeHost, $uri.Port)
+        [PSCustomObject]@{ Origin = $origin; Certificate = $result }
+    } elseif ($mode -eq 'Local') {
+        $found = @(); $failures = @()
+        foreach ($port in $ports) {
+            try {
+                $cert = [EmbedDashboard.UnifiCertificateProbe]::Read('127.0.0.1', $port)
+                $found += [PSCustomObject]@{ Origin = "https://127.0.0.1:$port"; Subject = $cert.Subject }
+            } catch {
+                $errorDetail = $_.Exception
+                while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
+                $failures += "Port ${port}: $($errorDetail.Message)"
+            }
+        }
+        [PSCustomObject]@{ Candidates = $found; Failures = $failures }
+    } else { throw 'Unknown UniFi discovery operation.' }
+}
+function Start-ReaderUnifiDetection([string]$mode) {
+    if ($script:RdUnifiDetectJob) { return }
+    $origin = ''
+    if ($mode -eq 'Certificate') {
+        try { $origin = Get-ReaderUnifiOrigin $txtRdUnifiUrl.Text }
+        catch { $txtRdUnifiStatus.Text = $_.Exception.Message; return }
+    }
+    $rs = $null; $ps = $null
+    try {
+        $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+        $ps = [powershell]::Create(); $ps.Runspace = $rs
+        [void]$ps.AddScript($script:ReaderUnifiDetectScript.ToString()).AddArgument($mode).AddArgument($origin).AddArgument([int[]]@(11143, 8443))
+        $script:RdUnifiDetectJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Mode = $mode; Origin = $origin }
+        $btnRdUnifiCert.IsEnabled = $false; $btnRdUnifiLocal.IsEnabled = $false
+        $txtRdUnifiStatus.Text = if ($mode -eq 'Certificate') { 'Reading the server certificate (no API key sent)...' } else { 'Checking local HTTPS ports 11143 and 8443 (no API key sent)...' }
+    } catch {
+        if ($ps) { $ps.Dispose() }
+        if ($rs) { $rs.Dispose() }
+        $txtRdUnifiStatus.Text = "Could not start detection: $($_.Exception.Message)"
+    }
+}
+function Complete-ReaderUnifiDetection {
+    $job = $script:RdUnifiDetectJob
+    $script:RdUnifiDetectJob = $null
+    $btnRdUnifiCert.IsEnabled = $true; $btnRdUnifiLocal.IsEnabled = $true
+    try {
+        $response = @($job.PS.EndInvoke($job.Handle))
+        if ($job.PS.HadErrors) { throw $job.PS.Streams.Error[0] }
+        if ($response.Count -ne 1) { throw 'Detection returned no result.' }
+        $result = $response[0]
+        if ($job.Mode -eq 'Local') {
+            $candidates = @($result.Candidates)
+            if ($candidates.Count -eq 0) { throw "No local HTTPS listeners found. $($result.Failures -join ' ')" }
+            $warning = "These are HTTPS listeners, not verified UniFi installations. Confirm the address is your UniFi server before sending an API key.`r`nLegacy Network Server on port 8443 may not support this API."
+            if ($candidates.Count -eq 1) {
+                $answer = [System.Windows.MessageBox]::Show("$warning`r`n`r`nUse $($candidates[0].Origin)?", 'Local UniFi candidate', 'YesNo', 'Warning')
+                if ($answer -ne 'Yes') { $txtRdUnifiStatus.Text = 'Local detection cancelled.'; return }
+                $chosen = $candidates[0]
+            } else {
+                $answer = [System.Windows.MessageBox]::Show("$warning`r`n`r`nYes: $($candidates[0].Origin)`r`nNo: $($candidates[1].Origin)`r`nCancel: keep the current address.", 'Local UniFi candidates', 'YesNoCancel', 'Warning')
+                if ($answer -eq 'Cancel') { $txtRdUnifiStatus.Text = 'Local detection cancelled.'; return }
+                $chosen = if ($answer -eq 'Yes') { $candidates[0] } else { $candidates[1] }
+            }
+            $txtRdUnifiUrl.Text = $chosen.Origin
+            $txtRdUnifiStatus.Text = "Selected $($chosen.Origin). Confirm it is UniFi; use Detect Certificate or your chosen TLS setting."
+        } else {
+            $current = Get-ReaderUnifiOrigin $txtRdUnifiUrl.Text
+            if ($current -ne $job.Origin) { throw 'The UniFi URL changed during detection. Run Detect Certificate again.' }
+            $cert = $result.Certificate
+            $previous = [string]$script:UnifiConfig['CertificateSha256']
+            $changed = if ($previous -and $script:UnifiConfig['CertificateOrigin'] -eq $job.Origin -and $previous -ne $cert.Fingerprint) { "WARNING: This differs from the previously saved fingerprint.`r`n`r`n" } else { '' }
+            $message = "${changed}Server: $($job.Origin)`r`nSubject: $($cert.Subject)`r`nExpires: $($cert.Expires)`r`nCertificate errors: $($cert.CertificateErrors)`r`nSHA-256: $($cert.Fingerprint)`r`n`r`nThis connection did not verify the server. Compare this fingerprint through a separate trusted channel before saving it. Save this fingerprint for this address?"
+            if ([System.Windows.MessageBox]::Show($message, 'Verify UniFi certificate', 'YesNo', 'Warning') -ne 'Yes') {
+                $txtRdUnifiStatus.Text = 'Certificate not saved.'; return
+            }
+            $oldOrigin = $script:UnifiConfig['CertificateOrigin']; $oldPin = $script:UnifiConfig['CertificateSha256']
+            $script:UnifiConfig['CertificateOrigin'] = $job.Origin
+            $script:UnifiConfig['CertificateSha256'] = $cert.Fingerprint
+            try { Save-Config -ThrowOnError }
+            catch { $script:UnifiConfig['CertificateOrigin'] = $oldOrigin; $script:UnifiConfig['CertificateSha256'] = $oldPin; throw }
+            $txtRdUnifiCert.Text = $cert.Fingerprint
+            $chkRdUnifiInsecure.IsChecked = $false
+            $txtRdUnifiStatus.Text = "Saved certificate fingerprint for $($job.Origin)."
+        }
+    } catch {
+        $errorDetail = $_.Exception
+        while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
+        $txtRdUnifiStatus.Text = "Detection failed: $($errorDetail.Message)"
+    } finally { $job.PS.Dispose(); $job.RS.Close(); $job.RS.Dispose() }
+}
+$script:ReaderUnifiScript = {
+    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips, [string]$certificateSha256, [bool]$skipCertificateValidation = $false)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $base = "$origin/proxy/network/integration/v1"
+    $headers = @{ 'X-API-Key' = $apiKey; Accept = 'application/json' }
+    if ($certificateSha256 -and $skipCertificateValidation) { throw 'Choose certificate pinning or skipping verification, not both.' }
+    if ($certificateSha256 -or $skipCertificateValidation) {
+        if (-not ('EmbedDashboard.UnifiCertificatePin' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+namespace EmbedDashboard {
+    public sealed class UnifiCertificatePin {
+        private readonly string expected;
+        public UnifiCertificatePin(string fingerprint) { expected = fingerprint; }
+        public RemoteCertificateValidationCallback Callback { get { return Validate; } }
+        public bool Validate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors) {
+            if (certificate == null) return false;
+            using (var sha = SHA256.Create()) {
+                string actual = BitConverter.ToString(sha.ComputeHash(certificate.GetRawCertData())).Replace("-", "");
+                return String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+    public sealed class UnifiUnverifiedCertificate {
+        public RemoteCertificateValidationCallback Callback { get { return Validate; } }
+        public bool Validate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors) {
+            return certificate != null;
+        }
+    }
+}
+'@
+        }
+        if ($skipCertificateValidation) { $pin = New-Object EmbedDashboard.UnifiUnverifiedCertificate }
+        else { $pin = New-Object EmbedDashboard.UnifiCertificatePin($certificateSha256) }
+    }
+    function Get-Unifi([string]$path) {
+        if (-not $certificateSha256 -and -not $skipCertificateValidation) {
+            return Invoke-RestMethod -Uri "$base$path" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0
+        }
+        $request = [System.Net.HttpWebRequest]::Create("$base$path")
+        $request.Method = 'GET'
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 15000
+        $request.ReadWriteTimeout = 15000
+        $request.Accept = 'application/json'
+        $request.Headers.Add('X-API-Key', $apiKey)
+        $request.ServerCertificateValidationCallback = $pin.Callback
+        $response = $null; $reader = $null
+        try {
+            $response = $request.GetResponse()
+            $code = [int]$response.StatusCode
+            if ($code -lt 200 -or $code -ge 300) { throw "UniFi returned HTTP $code. Redirects are not followed." }
+            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            return ($reader.ReadToEnd() | ConvertFrom-Json)
+        } finally {
+            if ($reader) { $reader.Dispose() }
+            if ($response) { $response.Dispose() }
+        }
+    }
+    function Get-RequiredProperty($object, [string]$name) {
+        if ($null -eq $object -or -not $object.PSObject.Properties[$name]) { throw "UniFi returned an unexpected response: missing $name." }
+        return $object.$name
+    }
+    if (-not $siteId) {
+        $sites = Get-Unifi '/sites?limit=2'
+        $total = Get-RequiredProperty $sites 'totalCount'
+        $data = @(Get-RequiredProperty $sites 'data')
+        if ($total -ne 1 -or $data.Count -ne 1) { throw 'UniFi did not return exactly one site. Enter the site UUID in Site ID.' }
+        $siteId = [string](Get-RequiredProperty $data[0] 'id')
+    }
+    $siteGuid = [guid]::Empty
+    if (-not [guid]::TryParse($siteId, [ref]$siteGuid)) { throw 'UniFi site ID must be a UUID.' }
+    $siteId = $siteGuid.ToString()
+    $aps = @{}
+    $results = @()
+    foreach ($ip in $ips) {
+        $filter = [uri]::EscapeDataString("ipAddress.eq('$ip')")
+        $page = Get-Unifi "/sites/$siteId/clients?limit=2&filter=$filter"
+        $total = Get-RequiredProperty $page 'totalCount'
+        $clients = @(Get-RequiredProperty $page 'data')
+        if ($total -lt 0 -or ($total -eq 0 -and $clients.Count -ne 0) -or ($total -eq 1 -and $clients.Count -ne 1)) {
+            throw 'UniFi returned an inconsistent client page.'
+        }
+        $status = 'Not found'; $ap = ''; $mac = ''
+        if ($total -gt 1) { $status = 'Ambiguous IP' }
+        elseif ($total -eq 1) {
+            $client = $clients[0]
+            if ([string](Get-RequiredProperty $client 'ipAddress') -ne $ip) { throw 'UniFi returned a client outside the requested IP filter.' }
+            $type = [string](Get-RequiredProperty $client 'type')
+            $status = "IP match: $type"
+            if ($type -in @('WIRELESS', 'WIRED')) {
+                $mac = [string](Get-RequiredProperty $client 'macAddress')
+                if ($type -eq 'WIRELESS') {
+                    $deviceId = [guid]::Empty
+                    if (-not [guid]::TryParse([string](Get-RequiredProperty $client 'uplinkDeviceId'), [ref]$deviceId)) { throw 'UniFi returned an invalid access point ID.' }
+                    $deviceKey = $deviceId.ToString()
+                    if (-not $aps.ContainsKey($deviceKey)) {
+                        $device = Get-Unifi "/sites/$siteId/devices/$deviceKey"
+                        $aps[$deviceKey] = [string](Get-RequiredProperty $device 'name')
+                    }
+                    $ap = $aps[$deviceKey]
+                }
+            }
+        }
+        $results += [PSCustomObject]@{ Ip = $ip; Status = $status; Ap = $ap; Mac = $mac }
+    }
+    [PSCustomObject]@{ SiteId = $siteId; Results = $results }
+}
+function Start-ReaderUnifi {
+    if ($script:RdUnifiJob) { return }
+    try { $uri = [uri](Get-ReaderUnifiOrigin $txtRdUnifiUrl.Text) }
+    catch { $txtRdUnifiStatus.Text = $_.Exception.Message; return }
+    $fingerprint = $txtRdUnifiCert.Text -replace '[\s:]', ''
+    if ($fingerprint -and $fingerprint -notmatch '^[0-9a-fA-F]{64}$') {
+        $txtRdUnifiStatus.Text = 'Certificate SHA-256 must contain exactly 64 hexadecimal characters.'
+        return
+    }
+    $skipCertificateValidation = [bool]$chkRdUnifiInsecure.IsChecked
+    if ($fingerprint -and $skipCertificateValidation) {
+        $txtRdUnifiStatus.Text = 'Remove the fingerprint or uncheck Skip certificate verification.'
+        return
+    }
+    try { $key = Get-UnifiApiKey }
+    catch { $txtRdUnifiStatus.Text = $_.Exception.Message; return }
+    $site = $txtRdUnifiSite.Text.Trim()
+    $siteGuid = [guid]::Empty
+    if ($site -and -not [guid]::TryParse($site, [ref]$siteGuid)) { $txtRdUnifiStatus.Text = 'Site ID must be a UUID.'; return }
+    $counts = @{}
+    foreach ($row in $script:ReaderRows) {
+        $address = $null
+        $ip = ([string]$row.Ip).Trim()
+        if ($row.ReaderId -and [Net.IPAddress]::TryParse($ip, [ref]$address) -and $address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and $address.ToString() -eq $ip) {
+            if (-not $counts.ContainsKey($ip)) { $counts[$ip] = 0 }
+            $counts[$ip]++
+        }
+    }
+    $ips = @($counts.Keys | Where-Object { $counts[$_] -eq 1 })
+    if ($ips.Count -eq 0) { $txtRdUnifiStatus.Text = 'No unique, valid reader IPv4 addresses to check. Load the Readers list first.'; return }
+    if ($skipCertificateValidation) {
+        $warning = "The certificate for $($uri.GetLeftPart([UriPartial]::Authority)) will not be verified. An impersonating device could receive your API key and reader information.`r`n`r`nContinue with this check?"
+        if ([System.Windows.MessageBox]::Show($warning, 'Unverified UniFi connection', 'YesNo', 'Warning') -ne 'Yes') {
+            $txtRdUnifiStatus.Text = 'UniFi check cancelled.'
+            return
+        }
+    }
+    foreach ($row in $script:ReaderRows) {
+        $row.UnifiStatus = ''; $row.UnifiAp = ''; $row.UnifiMac = ''
+        $ip = ([string]$row.Ip).Trim()
+        if ($ip -and $counts.ContainsKey($ip) -and $counts[$ip] -gt 1) { $row.UnifiStatus = 'Duplicate reader IP' }
+    }
+    Update-ReaderList
+    $rs = $null; $ps = $null
+    try {
+        $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+        $ps = [powershell]::Create(); $ps.Runspace = $rs
+        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips).AddArgument($fingerprint).AddArgument($skipCertificateValidation)
+        $script:RdUnifiJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Generation = $script:ReaderGeneration; Unverified = $skipCertificateValidation }
+        $btnRdUnifi.IsEnabled = $false
+        $txtRdUnifiStatus.Text = if ($skipCertificateValidation) { "Checking $($ips.Count) reader IPs with UniFi (certificate unverified)..." } else { "Checking $($ips.Count) reader IPs with UniFi..." }
+    } catch {
+        if ($ps) { $ps.Dispose() }
+        if ($rs) { $rs.Dispose() }
+        $txtRdUnifiStatus.Text = "Could not start UniFi check: $($_.Exception.Message)"
+    }
+}
+function Complete-ReaderUnifi {
+    $job = $script:RdUnifiJob
+    $script:RdUnifiJob = $null
+    $btnRdUnifi.IsEnabled = $true
+    try {
+        $response = @($job.PS.EndInvoke($job.Handle))
+        if ($job.PS.HadErrors) { throw $job.PS.Streams.Error[0] }
+        if ($response.Count -ne 1) { throw 'UniFi returned no result.' }
+        if ($job.Generation -ne $script:ReaderGeneration) { throw 'The reader list changed during the check. Run Check UniFi again.' }
+        $byIp = @{}
+        foreach ($result in $response[0].Results) { $byIp[[string]$result.Ip] = $result }
+        foreach ($row in $script:ReaderRows) {
+            $ip = ([string]$row.Ip).Trim()
+            if ($row.UnifiStatus -eq 'Duplicate reader IP' -or -not $ip -or -not $byIp.ContainsKey($ip)) { continue }
+            $result = $byIp[$ip]
+            $row.UnifiStatus = $result.Status; $row.UnifiAp = $result.Ap; $row.UnifiMac = $result.Mac
+        }
+        Update-ReaderList
+        $tls = if ($job.Unverified) { ' Certificate unverified.' } else { '' }
+        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId).$tls IP matches are unverified; not found does not mean offline."
+    } catch {
+        $errorDetail = $_.Exception
+        while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
+        $txtRdUnifiStatus.Text = "UniFi check failed: $($errorDetail.Message) Check the local URL, API key and certificate."
+    } finally { $job.PS.Dispose(); $job.RS.Close(); $job.RS.Dispose() }
+}
+$btnRdUnifi.Add_Click({ Start-ReaderUnifi })
+$btnRdUnifiLocal.Add_Click({ Start-ReaderUnifiDetection 'Local' })
+$btnRdUnifiCert.Add_Click({ Start-ReaderUnifiDetection 'Certificate' })
+$txtRdUnifiUrl.Add_PreviewTextInput({
+    if ($txtRdUnifiUrl.SelectionStart -lt 8) {
+        $end = $txtRdUnifiUrl.SelectionStart + $txtRdUnifiUrl.SelectionLength
+        $txtRdUnifiUrl.Select(8, [Math]::Max(0, $end - 8))
+    }
+})
+$txtRdUnifiUrl.Add_PreviewKeyDown({
+    if ($_.Key -in @('Back', 'Delete')) {
+        $start = $txtRdUnifiUrl.SelectionStart
+        $length = $txtRdUnifiUrl.SelectionLength
+        if ($length -gt 0 -and $start -lt 8) {
+            $end = $start + $length
+            $txtRdUnifiUrl.Select(8, [Math]::Max(0, $end - 8))
+            if ($end -le 8) { $_.Handled = $true }
+        } elseif ($length -eq 0 -and (($start -le 8 -and $_.Key -eq 'Back') -or ($start -lt 8 -and $_.Key -eq 'Delete'))) {
+            $_.Handled = $true
+        }
+    }
+})
+$txtRdUnifiUrl.Add_TextChanged({
+    $prefix = 'https://'
+    $text = $txtRdUnifiUrl.Text
+    if (-not $text.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $caret = $txtRdUnifiUrl.CaretIndex
+        $txtRdUnifiUrl.Text = $prefix + $text
+        $txtRdUnifiUrl.CaretIndex = [Math]::Min($txtRdUnifiUrl.Text.Length, $caret + $prefix.Length)
+    } elseif ($text.StartsWith($prefix + $prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $caret = $txtRdUnifiUrl.CaretIndex
+        $txtRdUnifiUrl.Text = $text.Substring($prefix.Length)
+        $txtRdUnifiUrl.CaretIndex = [Math]::Max(0, $caret - $prefix.Length)
+    }
+    $savedOrigin = [string]$script:UnifiConfig['CertificateOrigin']
+    $savedPin = [string]$script:UnifiConfig['CertificateSha256']
+    $currentOrigin = ''
+    try { $currentOrigin = Get-ReaderUnifiOrigin $txtRdUnifiUrl.Text } catch {}
+    if ($savedPin -and $txtRdUnifiCert.Text -eq $savedPin -and $currentOrigin -ne $savedOrigin) { $txtRdUnifiCert.Text = '' }
+    elseif ($savedPin -and $currentOrigin -eq $savedOrigin -and -not $txtRdUnifiCert.Text) { $txtRdUnifiCert.Text = $savedPin }
+})
+if ($script:UnifiConfig['CertificateOrigin'] -and $script:UnifiConfig['CertificateSha256']) {
+    $txtRdUnifiUrl.Text = [string]$script:UnifiConfig['CertificateOrigin']
 }
 $btnRdRefresh.Add_Click({ Start-ReaderLoad })
 $btnRdCopy.Add_Click({
@@ -7475,6 +7983,8 @@ $script:Timer.Add_Tick({
     if ($script:LoginJob    -and $script:LoginJob.Handle.IsCompleted)    { Complete-LoginJob }
     if ($script:ReaderJob   -and $script:ReaderJob.Handle.IsCompleted)   { Complete-ReaderLoad }
     if ($script:RdPingJob   -and $script:RdPingJob.Handle.IsCompleted)   { Complete-ReaderPing }
+    if ($script:RdUnifiJob  -and $script:RdUnifiJob.Handle.IsCompleted)  { Complete-ReaderUnifi }
+    if ($script:RdUnifiDetectJob -and $script:RdUnifiDetectJob.Handle.IsCompleted) { Complete-ReaderUnifiDetection }
     if ($script:RdpJob      -and $script:RdpJob.Handle.IsCompleted)      { Complete-RdpConnect }
     if ($script:UnifiJob    -and $script:UnifiJob.Handle.IsCompleted)    { Complete-UnifiWait }
     if ($script:SsJob       -and $script:SsJob.Handle.IsCompleted)       { Complete-StationSnapshot }
