@@ -26,8 +26,10 @@ internal static class Program
         search.Text = "missing";
         AssertCount(count, "0 shown of 2");
 
+        var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
+        remoteServices.Close();
         window.Close();
-        Console.WriteLine("Startup and reader filter smoke test passed.");
+        Console.WriteLine("Startup, reader filter and remote services window smoke test passed.");
     }
 
     private static void AssertCount(TextBlock count, string expected)
