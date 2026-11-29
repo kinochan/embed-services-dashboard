@@ -119,7 +119,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.26.0'
+$script:AppVersion = '2.26.1'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -1015,14 +1015,18 @@ function Save-Config {
               <StackPanel>
                 <WrapPanel>
                   <TextBlock Text="UniFi URL:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                  <TextBox x:Name="txtRdUnifiUrl" Width="190" Margin="0,0,12,0" ToolTip="HTTPS console origin, e.g. https://unifi.example.com"/>
+                  <TextBox x:Name="txtRdUnifiUrl" Width="190" Margin="0,0,12,0" ToolTip="Local HTTPS console origin, e.g. https://192.168.1.1"/>
                   <TextBlock Text="API key:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <PasswordBox x:Name="pwdRdUnifiKey" Width="150" Margin="0,0,12,0"/>
                   <TextBlock Text="Site ID (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <TextBox x:Name="txtRdUnifiSite" Width="240" Margin="0,0,12,0"/>
                   <Button x:Name="btnRdUnifi" Content="Check UniFi" Style="{StaticResource BtnBlue}"/>
                 </WrapPanel>
-                <TextBlock x:Name="txtRdUnifiStatus" Text="Read-only; key stays in this session. IP matches are unverified. A trusted HTTPS certificate is required."
+                <WrapPanel Margin="0,6,0,0">
+                  <TextBlock Text="Certificate SHA-256 (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiCert" Width="475" ToolTip="For a self-signed certificate, enter its independently verified SHA-256 fingerprint."/>
+                </WrapPanel>
+                <TextBlock x:Name="txtRdUnifiStatus" Text="Use the local console HTTPS address. The API key stays in this session. IP matches are unverified."
                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>
@@ -1960,6 +1964,7 @@ $dgReaders        = Get-Ctrl 'dgReaders'
 $txtRdUnifiUrl    = Get-Ctrl 'txtRdUnifiUrl'
 $pwdRdUnifiKey    = Get-Ctrl 'pwdRdUnifiKey'
 $txtRdUnifiSite   = Get-Ctrl 'txtRdUnifiSite'
+$txtRdUnifiCert   = Get-Ctrl 'txtRdUnifiCert'
 $btnRdUnifi       = Get-Ctrl 'btnRdUnifi'
 $txtRdUnifiStatus = Get-Ctrl 'txtRdUnifiStatus'
 $tabAps           = Get-Ctrl 'tabAps'
@@ -7212,13 +7217,59 @@ function Get-ReaderTabText {
     $lines -join "`r`n"
 }
 $script:ReaderUnifiScript = {
-    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips)
+    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips, [string]$certificateSha256)
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $base = "$origin/proxy/network/integration/v1"
     $headers = @{ 'X-API-Key' = $apiKey; Accept = 'application/json' }
+    if ($certificateSha256) {
+        if (-not ('EmbedDashboard.UnifiCertificatePin' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+namespace EmbedDashboard {
+    public sealed class UnifiCertificatePin {
+        private readonly string expected;
+        public UnifiCertificatePin(string fingerprint) { expected = fingerprint; }
+        public RemoteCertificateValidationCallback Callback { get { return Validate; } }
+        public bool Validate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors) {
+            if (certificate == null) return false;
+            using (var sha = SHA256.Create()) {
+                string actual = BitConverter.ToString(sha.ComputeHash(certificate.GetRawCertData())).Replace("-", "");
+                return String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+}
+'@
+        }
+        $pin = New-Object EmbedDashboard.UnifiCertificatePin($certificateSha256)
+    }
     function Get-Unifi([string]$path) {
-        Invoke-RestMethod -Uri "$base$path" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0
+        if (-not $certificateSha256) {
+            return Invoke-RestMethod -Uri "$base$path" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0
+        }
+        $request = [System.Net.HttpWebRequest]::Create("$base$path")
+        $request.Method = 'GET'
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 15000
+        $request.ReadWriteTimeout = 15000
+        $request.Accept = 'application/json'
+        $request.Headers.Add('X-API-Key', $apiKey)
+        $request.ServerCertificateValidationCallback = $pin.Callback
+        $response = $null; $reader = $null
+        try {
+            $response = $request.GetResponse()
+            $code = [int]$response.StatusCode
+            if ($code -lt 200 -or $code -ge 300) { throw "UniFi returned HTTP $code. Redirects are not followed." }
+            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            return ($reader.ReadToEnd() | ConvertFrom-Json)
+        } finally {
+            if ($reader) { $reader.Dispose() }
+            if ($response) { $response.Dispose() }
+        }
     }
     function Get-RequiredProperty($object, [string]$name) {
         if ($null -eq $object -or -not $object.PSObject.Properties[$name]) { throw "UniFi returned an unexpected response: missing $name." }
@@ -7278,6 +7329,15 @@ function Start-ReaderUnifi {
         $txtRdUnifiStatus.Text = 'Enter an HTTPS console origin only, e.g. https://unifi.example.com.'
         return
     }
+    if ($uri.Host -eq 'unifi.ui.com') {
+        $txtRdUnifiStatus.Text = 'Use the local console address (for example https://192.168.1.1), not unifi.ui.com.'
+        return
+    }
+    $fingerprint = $txtRdUnifiCert.Text -replace '[\s:]', ''
+    if ($fingerprint -and $fingerprint -notmatch '^[0-9a-fA-F]{64}$') {
+        $txtRdUnifiStatus.Text = 'Certificate SHA-256 must contain exactly 64 hexadecimal characters.'
+        return
+    }
     $key = $pwdRdUnifiKey.Password
     if (-not $key) { $txtRdUnifiStatus.Text = 'Enter a UniFi Network API key.'; return }
     $site = $txtRdUnifiSite.Text.Trim()
@@ -7304,7 +7364,7 @@ function Start-ReaderUnifi {
     try {
         $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
         $ps = [powershell]::Create(); $ps.Runspace = $rs
-        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips)
+        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips).AddArgument($fingerprint)
         $script:RdUnifiJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Generation = $script:ReaderGeneration }
         $btnRdUnifi.IsEnabled = $false
         $txtRdUnifiStatus.Text = "Checking $($ips.Count) reader IPs with UniFi..."
@@ -7334,7 +7394,9 @@ function Complete-ReaderUnifi {
         Update-ReaderList
         $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId). IP matches are unverified; not found does not mean offline."
     } catch {
-        $txtRdUnifiStatus.Text = "UniFi check failed: $($_.Exception.Message)"
+        $errorDetail = $_.Exception
+        while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
+        $txtRdUnifiStatus.Text = "UniFi check failed: $($errorDetail.Message) Check the local URL, API key and certificate."
     } finally { $job.PS.Dispose(); $job.RS.Close(); $job.RS.Dispose() }
 }
 $btnRdUnifi.Add_Click({ Start-ReaderUnifi })
