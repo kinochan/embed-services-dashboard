@@ -86,6 +86,7 @@ v2.25.9: Minor fixes and improvements to station snapshot and log handling. adde
 v2.25.10: Continued improvements to station snapshot, log handling, and exe detection.
 v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla Server)
 v2.26.0: Added initial support for VLAN monitoring and packet capture capabilities within the dashboard.
+v2.26.4: Minor fixes and improvements to VLAN monitoring and packet capture features.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -119,7 +120,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.26.3'
+$script:AppVersion = '2.26.4'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -1019,7 +1020,7 @@ function Save-Config {
               <StackPanel>
                 <WrapPanel>
                   <TextBlock Text="UniFi URL:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                  <TextBox x:Name="txtRdUnifiUrl" Width="190" Margin="0,0,12,0" ToolTip="Local HTTPS console origin, e.g. https://192.168.1.1"/>
+                  <TextBox x:Name="txtRdUnifiUrl" Text="https://" Width="190" Margin="0,0,12,0" ToolTip="Local HTTPS console origin, e.g. https://192.168.1.1"/>
                   <TextBlock Text="Site ID (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
                   <TextBox x:Name="txtRdUnifiSite" Width="240" Margin="0,0,12,0"/>
                   <Button x:Name="btnRdUnifi" Content="Check UniFi" Style="{StaticResource BtnBlue}"/>
@@ -7650,7 +7651,37 @@ function Complete-ReaderUnifi {
 $btnRdUnifi.Add_Click({ Start-ReaderUnifi })
 $btnRdUnifiLocal.Add_Click({ Start-ReaderUnifiDetection 'Local' })
 $btnRdUnifiCert.Add_Click({ Start-ReaderUnifiDetection 'Certificate' })
+$txtRdUnifiUrl.Add_PreviewTextInput({
+    if ($txtRdUnifiUrl.SelectionStart -lt 8) {
+        $end = $txtRdUnifiUrl.SelectionStart + $txtRdUnifiUrl.SelectionLength
+        $txtRdUnifiUrl.Select(8, [Math]::Max(0, $end - 8))
+    }
+})
+$txtRdUnifiUrl.Add_PreviewKeyDown({
+    if ($_.Key -in @('Back', 'Delete')) {
+        $start = $txtRdUnifiUrl.SelectionStart
+        $length = $txtRdUnifiUrl.SelectionLength
+        if ($length -gt 0 -and $start -lt 8) {
+            $end = $start + $length
+            $txtRdUnifiUrl.Select(8, [Math]::Max(0, $end - 8))
+            if ($end -le 8) { $_.Handled = $true }
+        } elseif ($length -eq 0 -and (($start -le 8 -and $_.Key -eq 'Back') -or ($start -lt 8 -and $_.Key -eq 'Delete'))) {
+            $_.Handled = $true
+        }
+    }
+})
 $txtRdUnifiUrl.Add_TextChanged({
+    $prefix = 'https://'
+    $text = $txtRdUnifiUrl.Text
+    if (-not $text.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $caret = $txtRdUnifiUrl.CaretIndex
+        $txtRdUnifiUrl.Text = $prefix + $text
+        $txtRdUnifiUrl.CaretIndex = [Math]::Min($txtRdUnifiUrl.Text.Length, $caret + $prefix.Length)
+    } elseif ($text.StartsWith($prefix + $prefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $caret = $txtRdUnifiUrl.CaretIndex
+        $txtRdUnifiUrl.Text = $text.Substring($prefix.Length)
+        $txtRdUnifiUrl.CaretIndex = [Math]::Max(0, $caret - $prefix.Length)
+    }
     $savedOrigin = [string]$script:UnifiConfig['CertificateOrigin']
     $savedPin = [string]$script:UnifiConfig['CertificateSha256']
     $currentOrigin = ''
