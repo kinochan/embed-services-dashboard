@@ -3,5 +3,5 @@
     "releaseTag":  "v2.26.6",
     "version":  "2.26.6",
     "exeAsset":  "EMBEDDashboard.exe",
-    "notes":  "Added FileZilla Server Admin interface button to Access Points tab for quick access"
+    "notes":  "Added monitored services and improved handling of service recovery and auto-start attempts."
 }
