@@ -4,7 +4,7 @@ Dashboard for EMBED based Arcade Locations. In partner with Zach Tristan and mys
 
 ## C# rewrite
 
-The phased C# rewrite is being developed alongside the existing PowerShell dashboard in `src/EmbedDashboard`. Its first milestone covers local service monitoring and control. The WPF application targets Windows and requests administrator privileges.
+The phased C# rewrite is being developed alongside the existing PowerShell dashboard in `src/EmbedDashboard`. It currently includes local service monitoring and control, persistent service history, recent Service Control Manager events, and a live service/group summary. The WPF application targets Windows and requests administrator privileges. History is stored in `C:\Program Files (x86)\ECS7\Dashboard\History`, using the existing daily CSV format.
 
 On Windows with the .NET 10 SDK, build it with:
 
