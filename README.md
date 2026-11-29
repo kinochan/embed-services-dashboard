@@ -2,6 +2,24 @@
 EMBED Services Dashboard
 Dashboard for EMBED based Arcade Locations. In partner with Zach Tristan and myself, Mike Adams. We are creating this to make it easier for troubleshooting and notification of issues as they happen rather than long after. 
 
+## C# rewrite
+
+The phased C# rewrite is being developed alongside the existing PowerShell dashboard in `src/EmbedDashboard`. Its first milestone covers local service monitoring and control. The WPF application targets Windows and requests administrator privileges.
+
+On Windows with the .NET 10 SDK, build it with:
+
+```powershell
+dotnet build .\src\EmbedDashboard\EmbedDashboard.csproj
+```
+
+To publish a self-contained 64-bit Windows build that does not require PowerShell or a separately installed .NET runtime:
+
+```powershell
+dotnet publish .\src\EmbedDashboard\EmbedDashboard.csproj -c Release -r win-x64 --self-contained true
+```
+
+Distribute the complete publish output folder; WPF includes native support files alongside the executable.
+
 Packaged EXE self-updates require a GitHub Release tagged to match `version.json`'s `releaseTag` and containing the executable named by `exeAsset`. The release asset's SHA-256 digest must be available from GitHub release metadata, or be set as `exeSha256` in `version.json`. Users already running an older EXE must replace it manually once with a build containing the EXE updater; subsequent releases can install through the dashboard.
 
 Build the EXE with ps2exe, for example `Invoke-ps2exe .\EMBED_Services_Dashboard.ps1 .\EMBED_Services_Dashboard.exe -noConsole -requireAdmin -iconFile .\dashboard.ico -version 2.25.5`, keeping the version in step with `$script:AppVersion`. To release: bump `version`, `releaseTag` and `$script:AppVersion`, push `version.json` and the `.ps1`, then publish a GitHub Release with that tag and attach the EXE. The running EXE downloads the asset, verifies its SHA-256, backs itself up to `Backups\`, and a hidden helper swaps the file and restarts it. The `.ps1` update path is unchanged.
