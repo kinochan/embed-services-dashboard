@@ -85,7 +85,7 @@ v2.25.3: Minor fixes and improvements to station snapshot and log handling.
 v2.25.9: Minor fixes and improvements to station snapshot and log handling. added in exe detection and handling.
 v2.25.10: Continued improvements to station snapshot, log handling, and exe detection.
 v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla Server)
-v2.26.0: Looking at adding VLAN monitoring/packet capture capabilities to the dashboard. -Maybe in the next iteration.
+v2.26.0: Added initial support for VLAN monitoring and packet capture capabilities within the dashboard.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -119,7 +119,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.26.1'
+$script:AppVersion = '2.26.2'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -1026,7 +1026,9 @@ function Save-Config {
                 </WrapPanel>
                 <WrapPanel Margin="0,6,0,0">
                   <TextBlock Text="Certificate SHA-256 (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                  <TextBox x:Name="txtRdUnifiCert" Width="475" ToolTip="For a self-signed certificate, enter its independently verified SHA-256 fingerprint."/>
+                  <TextBox x:Name="txtRdUnifiCert" Width="475" Margin="0,0,12,0" ToolTip="For a self-signed certificate, enter its independently verified SHA-256 fingerprint."/>
+                  <CheckBox x:Name="chkRdUnifiInsecure" Content="Skip certificate verification (unsafe)" Foreground="#F9E2AF" VerticalAlignment="Center"
+                            ToolTip="The server identity will not be verified and the API key could be exposed. Applies only to this UniFi check."/>
                 </WrapPanel>
                 <TextBlock x:Name="txtRdUnifiStatus" Text="Use the local console HTTPS address and save the API key in Settings. IP matches are unverified."
                            Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
@@ -1988,6 +1990,7 @@ $dgReaders        = Get-Ctrl 'dgReaders'
 $txtRdUnifiUrl    = Get-Ctrl 'txtRdUnifiUrl'
 $txtRdUnifiSite   = Get-Ctrl 'txtRdUnifiSite'
 $txtRdUnifiCert   = Get-Ctrl 'txtRdUnifiCert'
+$chkRdUnifiInsecure = Get-Ctrl 'chkRdUnifiInsecure'
 $btnRdUnifi       = Get-Ctrl 'btnRdUnifi'
 $txtRdUnifiStatus = Get-Ctrl 'txtRdUnifiStatus'
 $tabAps           = Get-Ctrl 'tabAps'
@@ -7300,12 +7303,13 @@ function Get-ReaderTabText {
     $lines -join "`r`n"
 }
 $script:ReaderUnifiScript = {
-    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips, [string]$certificateSha256)
+    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips, [string]$certificateSha256, [bool]$skipCertificateValidation = $false)
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $base = "$origin/proxy/network/integration/v1"
     $headers = @{ 'X-API-Key' = $apiKey; Accept = 'application/json' }
-    if ($certificateSha256) {
+    if ($certificateSha256 -and $skipCertificateValidation) { throw 'Choose certificate pinning or skipping verification, not both.' }
+    if ($certificateSha256 -or $skipCertificateValidation) {
         if (-not ('EmbedDashboard.UnifiCertificatePin' -as [type])) {
             Add-Type -TypeDefinition @'
 using System;
@@ -7325,13 +7329,20 @@ namespace EmbedDashboard {
             }
         }
     }
+    public sealed class UnifiUnverifiedCertificate {
+        public RemoteCertificateValidationCallback Callback { get { return Validate; } }
+        public bool Validate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors) {
+            return certificate != null;
+        }
+    }
 }
 '@
         }
-        $pin = New-Object EmbedDashboard.UnifiCertificatePin($certificateSha256)
+        if ($skipCertificateValidation) { $pin = New-Object EmbedDashboard.UnifiUnverifiedCertificate }
+        else { $pin = New-Object EmbedDashboard.UnifiCertificatePin($certificateSha256) }
     }
     function Get-Unifi([string]$path) {
-        if (-not $certificateSha256) {
+        if (-not $certificateSha256 -and -not $skipCertificateValidation) {
             return Invoke-RestMethod -Uri "$base$path" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0
         }
         $request = [System.Net.HttpWebRequest]::Create("$base$path")
@@ -7421,6 +7432,11 @@ function Start-ReaderUnifi {
         $txtRdUnifiStatus.Text = 'Certificate SHA-256 must contain exactly 64 hexadecimal characters.'
         return
     }
+    $skipCertificateValidation = [bool]$chkRdUnifiInsecure.IsChecked
+    if ($fingerprint -and $skipCertificateValidation) {
+        $txtRdUnifiStatus.Text = 'Remove the fingerprint or uncheck Skip certificate verification.'
+        return
+    }
     try { $key = Get-UnifiApiKey }
     catch { $txtRdUnifiStatus.Text = $_.Exception.Message; return }
     $site = $txtRdUnifiSite.Text.Trim()
@@ -7437,6 +7453,13 @@ function Start-ReaderUnifi {
     }
     $ips = @($counts.Keys | Where-Object { $counts[$_] -eq 1 })
     if ($ips.Count -eq 0) { $txtRdUnifiStatus.Text = 'No unique, valid reader IPv4 addresses to check. Load the Readers list first.'; return }
+    if ($skipCertificateValidation) {
+        $warning = "The certificate for $($uri.GetLeftPart([UriPartial]::Authority)) will not be verified. An impersonating device could receive your API key and reader information.`r`n`r`nContinue with this check?"
+        if ([System.Windows.MessageBox]::Show($warning, 'Unverified UniFi connection', 'YesNo', 'Warning') -ne 'Yes') {
+            $txtRdUnifiStatus.Text = 'UniFi check cancelled.'
+            return
+        }
+    }
     foreach ($row in $script:ReaderRows) {
         $row.UnifiStatus = ''; $row.UnifiAp = ''; $row.UnifiMac = ''
         $ip = ([string]$row.Ip).Trim()
@@ -7447,10 +7470,10 @@ function Start-ReaderUnifi {
     try {
         $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
         $ps = [powershell]::Create(); $ps.Runspace = $rs
-        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips).AddArgument($fingerprint)
-        $script:RdUnifiJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Generation = $script:ReaderGeneration }
+        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips).AddArgument($fingerprint).AddArgument($skipCertificateValidation)
+        $script:RdUnifiJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Generation = $script:ReaderGeneration; Unverified = $skipCertificateValidation }
         $btnRdUnifi.IsEnabled = $false
-        $txtRdUnifiStatus.Text = "Checking $($ips.Count) reader IPs with UniFi..."
+        $txtRdUnifiStatus.Text = if ($skipCertificateValidation) { "Checking $($ips.Count) reader IPs with UniFi (certificate unverified)..." } else { "Checking $($ips.Count) reader IPs with UniFi..." }
     } catch {
         if ($ps) { $ps.Dispose() }
         if ($rs) { $rs.Dispose() }
@@ -7475,7 +7498,8 @@ function Complete-ReaderUnifi {
             $row.UnifiStatus = $result.Status; $row.UnifiAp = $result.Ap; $row.UnifiMac = $result.Mac
         }
         Update-ReaderList
-        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId). IP matches are unverified; not found does not mean offline."
+        $tls = if ($job.Unverified) { ' Certificate unverified.' } else { '' }
+        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId).$tls IP matches are unverified; not found does not mean offline."
     } catch {
         $errorDetail = $_.Exception
         while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }

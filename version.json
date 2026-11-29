@@ -1,7 +1,7 @@
 {
     "file":  "EMBED_Services_Dashboard.ps1",
-    "releaseTag":  "v2.26.1",
-    "version":  "2.26.1",
+    "releaseTag":  "v2.26.2",
+    "version":  "2.26.2",
     "exeAsset":  "EMBEDDashboard.exe",
     "notes":  "Added FileZilla Server Admin interface button to Access Points tab for quick access"
 }
