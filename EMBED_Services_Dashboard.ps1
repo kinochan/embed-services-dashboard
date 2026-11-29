@@ -121,7 +121,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.26.5'
+$script:AppVersion = '2.26.6'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -164,6 +164,9 @@ $script:AutoOff = @{}            # services auto-switched off, e.g. not installe
 $script:OfflineEvents = @{}      # service name -> timestamps of recent offline events (for email alerts)
 $script:LastAlertSent = @{}      # service name -> when the last alert email went out
 $script:ExpectedStops = @{}      # services stopped from this dashboard (not counted as offline events)
+$script:ServiceRecovery = @{}
+$script:ServiceRecoveryJobs = @{}
+$script:RecoverySuppressed = @{}
 $script:Devices = New-Object System.Collections.ObjectModel.ObservableCollection[PSObject]   # saved devices (Devices tab)
 $script:DeviceScan = $null       # background device check in progress (runspace + handle)
 $script:DiscoverScan = $null     # background network discovery in progress
@@ -2195,12 +2198,16 @@ function Start-ServiceSafe([string]$name) {
         }
         Start-Service -Name $name -ErrorAction Stop
         $script:ExpectedStops.Remove($name)      # it is running again, so the next stop is a real outage
+        $script:RecoverySuppressed.Remove($name)
+        $script:ServiceRecovery.Remove($name)
         return "Started"
     } catch {
         return "Error: $($_.Exception.Message)"
     }
 }
 function Stop-ServiceSafe([string]$name) {
+    $script:RecoverySuppressed[$name] = $true
+    $script:ServiceRecovery.Remove($name)
     try {
         $wasRunning = ((Get-Service -Name $name -ErrorAction Stop).Status -eq 'Running')
         Stop-Service -Name $name -ErrorAction Stop
@@ -2219,6 +2226,8 @@ function Restart-ServiceSafe([string]$name) {
         if ($svc.Status -eq 'Running') { $script:ExpectedStops[$name] = $true }   # our own stop is not an outage
         Restart-Service -Name $name -Force -ErrorAction Stop
         $script:ExpectedStops.Remove($name)      # back up, so the next stop is a real outage
+        $script:RecoverySuppressed.Remove($name)
+        $script:ServiceRecovery.Remove($name)
         return "Restarted"
     } catch {
         return "Error: $($_.Exception.Message)"
@@ -2311,6 +2320,10 @@ function Build-ServiceRows {
         $btnRst.Add_Click({
             $n = [string]$this.Tag
             $d = $script:ServiceRows[$n].Def
+            if ($script:ServiceRecoveryJobs.ContainsKey($n)) {
+                $statusBar.Text = "Automatic recovery of $($d.Display) is still running; try again when it finishes."
+                return
+            }
             $statusBar.Text = "Restarting $($d.Display)..."
             $window.Cursor  = [System.Windows.Input.Cursors]::Wait
             $window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
@@ -2330,13 +2343,17 @@ function Build-ServiceRows {
         $chk.Style     = $window.FindResource('SwitchToggle')
         $chk.Tag       = $def.Name
         $chk.IsChecked = -not $script:DisabledServices.ContainsKey($def.Name)
-        $chk.ToolTip   = 'On = monitored and included in Start/Stop/Restart All'
+        $chk.ToolTip   = if ($def['MonitorOnly']) { 'On = monitored only; automatic recovery is disabled' } else { 'On = monitored, included in Start/Stop/Restart All, and automatically recovered after an unexpected stop' }
         [Windows.Controls.Grid]::SetColumn($chk, 5)
         $chk.Add_Click({
             $n = [string]$this.Tag
             $d = $script:ServiceRows[$n].Def
             if ($this.IsChecked) { $script:DisabledServices.Remove($n); $label = 'Monitoring On' }
-            else                 { $script:DisabledServices[$n] = $true; $label = 'Monitoring Off' }
+            else {
+                $script:DisabledServices[$n] = $true
+                $script:ServiceRecovery.Remove($n)
+                $label = 'Monitoring Off'
+            }
             Save-Config
             Add-HistoryEntry -ServiceName $d.Display -Group $d.Group -OldStatus '' -NewStatus $label -Note 'Toggled by user'
             Update-ServiceRow $n
@@ -2397,7 +2414,7 @@ function Add-HistoryEntry {
     }
     $script:HistoryList.Insert(0, $entry)
     $statEvents.Text = [string]$script:HistoryList.Count
-    # Also keep a daily CSV so history survives a dashboard restart
+    # Also keep a daily CSV so history survives a dashboard restart or update
     try {
         if (-not (Test-Path -LiteralPath $script:HistoryDir)) { New-Item -ItemType Directory -Path $script:HistoryDir -Force | Out-Null }
         $csv = Join-Path $script:HistoryDir ('History_{0}.csv' -f (Get-Date).ToString('yyyy-MM-dd'))
@@ -3227,6 +3244,88 @@ function Update-ServiceResourceMetricDisplay {
     if ($Metrics.ProcessId -gt 0) { $tooltip += "`r`nProcess ID: $($Metrics.ProcessId)" }
     $Row.MetricsTb.ToolTip = $tooltip
 }
+$script:ServiceRecoveryWorker = {
+    param([string]$name)
+    $ErrorActionPreference = 'Stop'
+    $service = Get-Service -Name $name -ErrorAction Stop
+    if ($service.Status -eq 'Running') { return 'Already running' }
+    if ($service.Status -ne 'Stopped') { throw "Service is $($service.Status); automatic start was not attempted." }
+    if ($service.StartType.ToString() -eq 'Disabled') { throw 'Service startup type is Disabled.' }
+    $service.Start()
+    $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(30))
+    $service.Refresh()
+    if ($service.Status -ne 'Running') { throw "Service did not reach Running (status: $($service.Status))." }
+    return 'Started'
+}
+function Start-ServiceRecovery($Def, $State, [datetime]$Now) {
+    $name = [string]$Def.Name
+    $State.Attempts++
+    $State.NextAttempt = $Now.AddSeconds(60)
+    $attempt = $State.Attempts
+    $rs = $null; $ps = $null
+    try {
+        $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+        $ps = [powershell]::Create(); $ps.Runspace = $rs
+        [void]$ps.AddScript($script:ServiceRecoveryWorker.ToString()).AddArgument($name)
+        $script:ServiceRecoveryJobs[$name] = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Def = $Def; Attempt = $attempt }
+    } catch {
+        if ($ps) { $ps.Dispose() }
+        if ($rs) { $rs.Dispose() }
+        Add-HistoryEntry -ServiceName $Def.Display -Group $Def.Group -OldStatus 'Stopped' -NewStatus 'Auto start failed' -Note "Attempt $attempt of 3 could not start: $($_.Exception.Message)"
+        return
+    }
+    Add-HistoryEntry -ServiceName $Def.Display -Group $Def.Group -OldStatus 'Stopped' -NewStatus 'Auto start' -Note "Attempt $attempt of 3 started."
+}
+function Complete-ServiceRecovery([string]$Name) {
+    $job = $script:ServiceRecoveryJobs[$Name]
+    $script:ServiceRecoveryJobs.Remove($Name)
+    try {
+        $result = @($job.PS.EndInvoke($job.Handle))
+        if ($job.PS.HadErrors) { throw $job.PS.Streams.Error[0] }
+        if ($result.Count -ne 1) { throw 'Automatic start returned no result.' }
+        Add-HistoryEntry -ServiceName $job.Def.Display -Group $job.Def.Group -OldStatus 'Stopped' -NewStatus 'Auto start complete' -Note "Attempt $($job.Attempt) of 3: $($result[0])."
+    } catch {
+        $errorDetail = $_.Exception
+        while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
+        Add-HistoryEntry -ServiceName $job.Def.Display -Group $job.Def.Group -OldStatus 'Stopped' -NewStatus 'Auto start failed' -Note "Attempt $($job.Attempt) of 3: $($errorDetail.Message)"
+    } finally { $job.PS.Dispose(); $job.RS.Close(); $job.RS.Dispose() }
+}
+function Update-ServiceRecovery($Def, [string]$Old, [string]$Status, [datetime]$Now) {
+    $name = [string]$Def.Name
+    if ($Def['MonitorOnly'] -or (Test-Skipped $name)) {
+        $script:ServiceRecovery.Remove($name)
+        return
+    }
+    if ($Status -eq 'Running' -and $script:RecoverySuppressed.ContainsKey($name)) {
+        $script:RecoverySuppressed.Remove($name)
+    }
+    if ($script:RecoverySuppressed.ContainsKey($name)) {
+        $script:ServiceRecovery.Remove($name)
+        return
+    }
+    if ($Old -eq 'Running' -and $Status -in @('Stopped', 'StopPending', 'Error') -and -not $script:ServiceRecovery.ContainsKey($name)) {
+        $script:ServiceRecovery[$name] = [PSCustomObject]@{ Attempts = 0; NextAttempt = $Now; RunningSince = $null; Exhausted = $false }
+    }
+    if (-not $script:ServiceRecovery.ContainsKey($name)) { return }
+    $state = $script:ServiceRecovery[$name]
+    if ($Status -eq 'Running') {
+        if ($null -eq $state.RunningSince) { $state.RunningSince = $Now }
+        if (($Now - $state.RunningSince).TotalSeconds -ge 60 -and -not $script:ServiceRecoveryJobs.ContainsKey($name)) {
+            $script:ServiceRecovery.Remove($name)
+        }
+        return
+    }
+    $state.RunningSince = $null
+    if ($Status -ne 'Stopped' -or $script:ServiceRecoveryJobs.ContainsKey($name)) { return }
+    if ($state.Attempts -ge 3) {
+        if (-not $state.Exhausted) {
+            $state.Exhausted = $true
+            Add-HistoryEntry -ServiceName $Def.Display -Group $Def.Group -OldStatus 'Stopped' -NewStatus 'Auto recovery exhausted' -Note 'Three attempts used; manual intervention is required.'
+        }
+        return
+    }
+    if ($Now -ge $state.NextAttempt) { Start-ServiceRecovery $Def $state $Now }
+}
 function Update-ServiceRow {
     param([string]$Name)
     $row = $script:ServiceRows[$Name]
@@ -3254,6 +3353,7 @@ function Update-ServiceRow {
         $row.Card.Opacity     = 0.5
         $row.Restart.IsEnabled = $false
         $script:PreviousStates.Remove($def.Name)
+        $script:ServiceRecovery.Remove($def.Name)
         return
     }
     $row.Restart.IsEnabled = $script:IsAdmin
@@ -3262,7 +3362,7 @@ function Update-ServiceRow {
         $script:AutoOff.Remove($def.Name)
         $row.Toggle.IsEnabled = $true
         $row.Toggle.IsChecked = -not $script:DisabledServices.ContainsKey($def.Name)
-        $row.Toggle.ToolTip   = 'On = monitored and included in Start/Stop/Restart All'
+        $row.Toggle.ToolTip   = if ($def['MonitorOnly']) { 'On = monitored only; automatic recovery is disabled' } else { 'On = monitored, included in Start/Stop/Restart All, and automatically recovered after an unexpected stop' }
         Add-HistoryEntry -ServiceName $def.Display -Group $def.Group -OldStatus 'Auto Off' -NewStatus 'Auto On' -Note 'Service found - monitoring resumed'
     }
     $row.NoteTb.Text = "{0}  |  Startup: {1}" -f $def.Name, $st.StartType
@@ -3272,6 +3372,7 @@ function Update-ServiceRow {
         $row.Dot.Fill      = ColorBrush '#6C7086'
         $row.Card.Opacity  = 0.5
         $script:PreviousStates.Remove($def.Name)
+        $script:ServiceRecovery.Remove($def.Name)
         return
     }
     # Switched off by the user
@@ -3280,6 +3381,7 @@ function Update-ServiceRow {
         $row.Dot.Fill      = ColorBrush '#6C7086'
         $row.Card.Opacity  = 0.5
         $script:PreviousStates.Remove($def.Name)
+        $script:ServiceRecovery.Remove($def.Name)
         return
     }
     $row.Card.Opacity = 1.0
@@ -3295,6 +3397,7 @@ function Update-ServiceRow {
             else { Register-OfflineEvent $def $st.Status }
         }
     }
+    Update-ServiceRecovery $def $old $st.Status ([datetime]::Now)
 }
 function Update-AllServices {
     $script:ServiceCache = @{}
@@ -3572,6 +3675,10 @@ function Get-ControllableDefs([switch]$Reverse) {
 }
 function Invoke-BulkAction([string]$Action) {
     if (-not $script:IsAdmin) { return }
+    if ($script:ServiceRecoveryJobs.Count -gt 0) {
+        $statusBar.Text = 'Automatic service recovery is still running; try the bulk action again when it finishes.'
+        return
+    }
     $statusBar.Text = "$Action All in progress..."
     $window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
     if ($Action -eq 'Stop' -or $Action -eq 'Restart') {
@@ -8010,6 +8117,9 @@ $btnApCopy.Add_Click({
 $script:Timer = New-Object System.Windows.Threading.DispatcherTimer
 $script:Timer.Interval = [TimeSpan]::FromSeconds(1)
 $script:Timer.Add_Tick({
+    foreach ($name in @($script:ServiceRecoveryJobs.Keys)) {
+        if ($script:ServiceRecoveryJobs[$name].Handle.IsCompleted) { Complete-ServiceRecovery $name }
+    }
     if ($script:DeviceScan -and $script:DeviceScan.Handle.IsCompleted) { Complete-DeviceScan }
     if ($script:DiscoverScan -and $script:DiscoverScan.Handle.IsCompleted) { Complete-DiscoverScan }
     if ($script:UpdateScan -and $script:UpdateScan.Handle.IsCompleted) { Complete-UpdateCheck }
