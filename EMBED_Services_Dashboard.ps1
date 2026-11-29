@@ -82,14 +82,10 @@ v2.25: Combines the v2.23.11 station snapshots, software deployment, CenterEdge 
     reload from retained daily CSV logs when the dashboard starts.
     v2.25.2: Minor fixes and improvements to station snapshot and log handling. Also removed duplicate sql log entries.
 v2.25.3: Minor fixes and improvements to station snapshot and log handling.
-v2.25.4: Minor fixes and improvements to station snapshot and log handling.
-v2.25.5: Minor fixes and improvements to station snapshot and log handling.
-v2.25.6: Minor fixes and improvements to station snapshot and log handling.
-v2.25.7: Minor fixes and improvements to station snapshot and log handling.
-v2.25.8: Minor fixes and improvements to station snapshot and log handling.
 v2.25.9: Minor fixes and improvements to station snapshot and log handling. added in exe detection and handling.
 v2.25.10: Continued improvements to station snapshot, log handling, and exe detection.
 v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla Server)
+v2.26.0: Looking at adding VLAN monitoring/packet capture capabilities to the dashboard. -Maybe in the next iteration.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -123,7 +119,7 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.25.13'
+$script:AppVersion = '2.26.0'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
@@ -948,6 +944,7 @@ function Save-Config {
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
               <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <Border Grid.Row="0" Background="#181825" Padding="16,9">
@@ -1014,7 +1011,22 @@ function Save-Config {
                 <TextBlock x:Name="txtRdCount" Foreground="#6C7086" FontSize="12" VerticalAlignment="Center"/>
               </WrapPanel>
             </Border>
-            <DataGrid x:Name="dgReaders" Grid.Row="3" Margin="12,8,12,8" CanUserSortColumns="True">
+            <Border Grid.Row="3" Background="#181825" Padding="16,8">
+              <StackPanel>
+                <WrapPanel>
+                  <TextBlock Text="UniFi URL:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiUrl" Width="190" Margin="0,0,12,0" ToolTip="HTTPS console origin, e.g. https://unifi.example.com"/>
+                  <TextBlock Text="API key:" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <PasswordBox x:Name="pwdRdUnifiKey" Width="150" Margin="0,0,12,0"/>
+                  <TextBlock Text="Site ID (optional):" Foreground="#CDD6F4" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <TextBox x:Name="txtRdUnifiSite" Width="240" Margin="0,0,12,0"/>
+                  <Button x:Name="btnRdUnifi" Content="Check UniFi" Style="{StaticResource BtnBlue}"/>
+                </WrapPanel>
+                <TextBlock x:Name="txtRdUnifiStatus" Text="Read-only; key stays in this session. IP matches are unverified. A trusted HTTPS certificate is required."
+                           Foreground="#6C7086" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              </StackPanel>
+            </Border>
+            <DataGrid x:Name="dgReaders" Grid.Row="4" Margin="12,8,12,8" CanUserSortColumns="True">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Type"         Binding="{Binding Type}"        Width="60"/>
                 <DataGridTextColumn Header="Description"  Binding="{Binding Description}" Width="*"/>
@@ -1034,6 +1046,9 @@ function Save-Config {
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Last comms"   Binding="{Binding LastComms}"   Width="135"/>
+                <DataGridTextColumn Header="UniFi match"  Binding="{Binding UnifiStatus}" Width="150"/>
+                <DataGridTextColumn Header="UniFi AP"     Binding="{Binding UnifiAp}"     Width="150"/>
+                <DataGridTextColumn Header="UniFi MAC"    Binding="{Binding UnifiMac}"    Width="145"/>
               </DataGrid.Columns>
             </DataGrid>
           </Grid>
@@ -1942,6 +1957,11 @@ $btnRdStp         = Get-Ctrl 'btnRdStp'
 $chkRdRetired     = Get-Ctrl 'chkRdRetired'
 $txtRdCount       = Get-Ctrl 'txtRdCount'
 $dgReaders        = Get-Ctrl 'dgReaders'
+$txtRdUnifiUrl    = Get-Ctrl 'txtRdUnifiUrl'
+$pwdRdUnifiKey    = Get-Ctrl 'pwdRdUnifiKey'
+$txtRdUnifiSite   = Get-Ctrl 'txtRdUnifiSite'
+$btnRdUnifi       = Get-Ctrl 'btnRdUnifi'
+$txtRdUnifiStatus = Get-Ctrl 'txtRdUnifiStatus'
 $tabAps           = Get-Ctrl 'tabAps'
 $txtApStatus      = Get-Ctrl 'txtApStatus'
 $btnApUnifi       = Get-Ctrl 'btnApUnifi'
@@ -7031,6 +7051,8 @@ FROM dbo.Reader_Units
 }
 $script:ReaderJob      = $null
 $script:RdPingJob      = $null
+$script:RdUnifiJob     = $null
+$script:ReaderGeneration = 0
 $script:ReaderRows     = @()
 $script:ReaderInfo     = $null
 $script:LastReaderLoad = [datetime]::MinValue
@@ -7087,6 +7109,9 @@ function Complete-ReaderLoad {
             Paused      = $(if ([int]$s.Paused -eq 1) { 'Yes' } else { 'No' })
             Online      = $(if ($rd -and ([string]$rd.IPAddress).Trim()) { 'Checking...' } else { '' })
             LastComms   = $(if ($s.LastComms) { ([datetime]$s.LastComms).ToString('yyyy-MM-dd HH:mm') } else { '' })
+            UnifiStatus = ''
+            UnifiAp     = ''
+            UnifiMac    = ''
             Retired     = $retired
             IsSwiper    = $true
         }
@@ -7094,6 +7119,8 @@ function Complete-ReaderLoad {
     # Readers not attached to any swiper unit are old readers - leave them out of the list and the counts
     $orphans = @($r.Readers | Where-Object { -not $used.ContainsKey("$($_.Swiper_Id)|$($_.Location_Id)") }).Count
     $script:ReaderRows = @($rows | Sort-Object Description, GameId)
+    $script:ReaderGeneration++
+    if (-not $script:RdUnifiJob) { $txtRdUnifiStatus.Text = 'Reader list refreshed. Check UniFi again for current matches.' }
 
     # Hard counts (retired swiper units left out)
     $active   = @($rows | Where-Object { $_.IsSwiper -and -not $_.Retired })
@@ -7177,13 +7204,140 @@ function Get-ReaderTabText {
         "Server: $env:COMPUTERNAME   Database: $($r.Database) on $($script:GuruSqlServer)",
         "Swiper units: $($txtRdSwipers.Text) ($($txtRdSwipersSub.Text))   Reader units: $($txtRdReaders.Text)   STS: $($txtRdSts.Text)   STP: $($txtRdStp.Text)   Paused: $($txtRdPaused.Text)",
         "",
-        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms') -join "`t")
+        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms','UniFi match','UniFi AP','UniFi MAC') -join "`t")
     )
     foreach ($x in $script:ReaderList) {
-        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms) -join "`t")
+        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms, $x.UnifiStatus, $x.UnifiAp, $x.UnifiMac) -join "`t")
     }
     $lines -join "`r`n"
 }
+$script:ReaderUnifiScript = {
+    param([string]$origin, [string]$apiKey, [string]$siteId, [string[]]$ips)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $base = "$origin/proxy/network/integration/v1"
+    $headers = @{ 'X-API-Key' = $apiKey; Accept = 'application/json' }
+    function Get-Unifi([string]$path) {
+        Invoke-RestMethod -Uri "$base$path" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0
+    }
+    function Get-RequiredProperty($object, [string]$name) {
+        if ($null -eq $object -or -not $object.PSObject.Properties[$name]) { throw "UniFi returned an unexpected response: missing $name." }
+        return $object.$name
+    }
+    if (-not $siteId) {
+        $sites = Get-Unifi '/sites?limit=2'
+        $total = Get-RequiredProperty $sites 'totalCount'
+        $data = @(Get-RequiredProperty $sites 'data')
+        if ($total -ne 1 -or $data.Count -ne 1) { throw 'UniFi did not return exactly one site. Enter the site UUID in Site ID.' }
+        $siteId = [string](Get-RequiredProperty $data[0] 'id')
+    }
+    $siteGuid = [guid]::Empty
+    if (-not [guid]::TryParse($siteId, [ref]$siteGuid)) { throw 'UniFi site ID must be a UUID.' }
+    $siteId = $siteGuid.ToString()
+    $aps = @{}
+    $results = @()
+    foreach ($ip in $ips) {
+        $filter = [uri]::EscapeDataString("ipAddress.eq('$ip')")
+        $page = Get-Unifi "/sites/$siteId/clients?limit=2&filter=$filter"
+        $total = Get-RequiredProperty $page 'totalCount'
+        $clients = @(Get-RequiredProperty $page 'data')
+        if ($total -lt 0 -or ($total -eq 0 -and $clients.Count -ne 0) -or ($total -eq 1 -and $clients.Count -ne 1)) {
+            throw 'UniFi returned an inconsistent client page.'
+        }
+        $status = 'Not found'; $ap = ''; $mac = ''
+        if ($total -gt 1) { $status = 'Ambiguous IP' }
+        elseif ($total -eq 1) {
+            $client = $clients[0]
+            if ([string](Get-RequiredProperty $client 'ipAddress') -ne $ip) { throw 'UniFi returned a client outside the requested IP filter.' }
+            $type = [string](Get-RequiredProperty $client 'type')
+            $status = "IP match: $type"
+            if ($type -in @('WIRELESS', 'WIRED')) {
+                $mac = [string](Get-RequiredProperty $client 'macAddress')
+                if ($type -eq 'WIRELESS') {
+                    $deviceId = [guid]::Empty
+                    if (-not [guid]::TryParse([string](Get-RequiredProperty $client 'uplinkDeviceId'), [ref]$deviceId)) { throw 'UniFi returned an invalid access point ID.' }
+                    $deviceKey = $deviceId.ToString()
+                    if (-not $aps.ContainsKey($deviceKey)) {
+                        $device = Get-Unifi "/sites/$siteId/devices/$deviceKey"
+                        $aps[$deviceKey] = [string](Get-RequiredProperty $device 'name')
+                    }
+                    $ap = $aps[$deviceKey]
+                }
+            }
+        }
+        $results += [PSCustomObject]@{ Ip = $ip; Status = $status; Ap = $ap; Mac = $mac }
+    }
+    [PSCustomObject]@{ SiteId = $siteId; Results = $results }
+}
+function Start-ReaderUnifi {
+    if ($script:RdUnifiJob) { return }
+    $uri = $null
+    $url = $txtRdUnifiUrl.Text.Trim()
+    if (-not [uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https' -or
+        $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -ne '/') {
+        $txtRdUnifiStatus.Text = 'Enter an HTTPS console origin only, e.g. https://unifi.example.com.'
+        return
+    }
+    $key = $pwdRdUnifiKey.Password
+    if (-not $key) { $txtRdUnifiStatus.Text = 'Enter a UniFi Network API key.'; return }
+    $site = $txtRdUnifiSite.Text.Trim()
+    $siteGuid = [guid]::Empty
+    if ($site -and -not [guid]::TryParse($site, [ref]$siteGuid)) { $txtRdUnifiStatus.Text = 'Site ID must be a UUID.'; return }
+    $counts = @{}
+    foreach ($row in $script:ReaderRows) {
+        $address = $null
+        $ip = ([string]$row.Ip).Trim()
+        if ($row.ReaderId -and [Net.IPAddress]::TryParse($ip, [ref]$address) -and $address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and $address.ToString() -eq $ip) {
+            if (-not $counts.ContainsKey($ip)) { $counts[$ip] = 0 }
+            $counts[$ip]++
+        }
+    }
+    $ips = @($counts.Keys | Where-Object { $counts[$_] -eq 1 })
+    if ($ips.Count -eq 0) { $txtRdUnifiStatus.Text = 'No unique, valid reader IPv4 addresses to check. Load the Readers list first.'; return }
+    foreach ($row in $script:ReaderRows) {
+        $row.UnifiStatus = ''; $row.UnifiAp = ''; $row.UnifiMac = ''
+        $ip = ([string]$row.Ip).Trim()
+        if ($ip -and $counts.ContainsKey($ip) -and $counts[$ip] -gt 1) { $row.UnifiStatus = 'Duplicate reader IP' }
+    }
+    Update-ReaderList
+    $rs = $null; $ps = $null
+    try {
+        $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+        $ps = [powershell]::Create(); $ps.Runspace = $rs
+        [void]$ps.AddScript($script:ReaderUnifiScript.ToString()).AddArgument($uri.GetLeftPart([UriPartial]::Authority)).AddArgument($key).AddArgument($site).AddArgument([string[]]$ips)
+        $script:RdUnifiJob = @{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke(); Generation = $script:ReaderGeneration }
+        $btnRdUnifi.IsEnabled = $false
+        $txtRdUnifiStatus.Text = "Checking $($ips.Count) reader IPs with UniFi..."
+    } catch {
+        if ($ps) { $ps.Dispose() }
+        if ($rs) { $rs.Dispose() }
+        $txtRdUnifiStatus.Text = "Could not start UniFi check: $($_.Exception.Message)"
+    }
+}
+function Complete-ReaderUnifi {
+    $job = $script:RdUnifiJob
+    $script:RdUnifiJob = $null
+    $btnRdUnifi.IsEnabled = $true
+    try {
+        $response = @($job.PS.EndInvoke($job.Handle))
+        if ($job.PS.HadErrors) { throw $job.PS.Streams.Error[0] }
+        if ($response.Count -ne 1) { throw 'UniFi returned no result.' }
+        if ($job.Generation -ne $script:ReaderGeneration) { throw 'The reader list changed during the check. Run Check UniFi again.' }
+        $byIp = @{}
+        foreach ($result in $response[0].Results) { $byIp[[string]$result.Ip] = $result }
+        foreach ($row in $script:ReaderRows) {
+            $ip = ([string]$row.Ip).Trim()
+            if ($row.UnifiStatus -eq 'Duplicate reader IP' -or -not $ip -or -not $byIp.ContainsKey($ip)) { continue }
+            $result = $byIp[$ip]
+            $row.UnifiStatus = $result.Status; $row.UnifiAp = $result.Ap; $row.UnifiMac = $result.Mac
+        }
+        Update-ReaderList
+        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId). IP matches are unverified; not found does not mean offline."
+    } catch {
+        $txtRdUnifiStatus.Text = "UniFi check failed: $($_.Exception.Message)"
+    } finally { $job.PS.Dispose(); $job.RS.Close(); $job.RS.Dispose() }
+}
+$btnRdUnifi.Add_Click({ Start-ReaderUnifi })
 $btnRdRefresh.Add_Click({ Start-ReaderLoad })
 $btnRdCopy.Add_Click({
     try { [System.Windows.Clipboard]::SetText((Get-ReaderTabText)); Set-RdStatus 'Counts and list copied to clipboard (pastes into Excel).' '#A6E3A1' }
@@ -7475,6 +7629,7 @@ $script:Timer.Add_Tick({
     if ($script:LoginJob    -and $script:LoginJob.Handle.IsCompleted)    { Complete-LoginJob }
     if ($script:ReaderJob   -and $script:ReaderJob.Handle.IsCompleted)   { Complete-ReaderLoad }
     if ($script:RdPingJob   -and $script:RdPingJob.Handle.IsCompleted)   { Complete-ReaderPing }
+    if ($script:RdUnifiJob  -and $script:RdUnifiJob.Handle.IsCompleted)  { Complete-ReaderUnifi }
     if ($script:RdpJob      -and $script:RdpJob.Handle.IsCompleted)      { Complete-RdpConnect }
     if ($script:UnifiJob    -and $script:UnifiJob.Handle.IsCompleted)    { Complete-UnifiWait }
     if ($script:SsJob       -and $script:SsJob.Handle.IsCompleted)       { Complete-StationSnapshot }
