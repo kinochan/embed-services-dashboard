@@ -1,0 +1,27 @@
+namespace EmbedDashboard.Models;
+
+public sealed record SqlDashboardInfo(
+    string ServerName,
+    string Edition,
+    string ProductVersion,
+    string ProductLevel,
+    string UpdateLevel,
+    string FriendlyVersion,
+    DateTime? StartTime,
+    string Database,
+    string DatabaseVersion,
+    string DatabaseFullVersion,
+    string DatabaseInfo,
+    string RecoveryModel,
+    string LogReuseWait,
+    IReadOnlyList<SqlFileInfo> Files,
+    double DataMb,
+    double DataUsedMb,
+    double LogMb,
+    double LogUsedMb,
+    SqlBackupInfo? FullBackup,
+    SqlBackupInfo? DifferentialBackup,
+    SqlBackupInfo? LogBackup,
+    string LastBackupPath,
+    string DefaultBackupPath,
+    IReadOnlyList<string> Notes);

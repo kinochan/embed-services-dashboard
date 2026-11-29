@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +16,8 @@ public partial class MainWindow : Window
 {
     private readonly WindowsServiceManager _serviceManager = new();
     private readonly WindowsEventLogReader _eventLogReader = new();
+    private readonly SqlDashboardService _sqlDashboardService = new();
+    private readonly SqlTabSettingsStore _sqlSettingsStore = new();
     private readonly ThemePreferenceStore _themePreferences = new();
     private readonly HistoryStore _historyStore = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
@@ -28,9 +32,13 @@ public partial class MainWindow : Window
     private bool _isWorking;
     private bool _eventsLoaded;
     private bool _isInitialized;
+    private bool _sqlBusy;
     private DashboardTheme _themeMode = DashboardTheme.Dark;
     private DashboardTheme _effectiveTheme = DashboardTheme.Dark;
     private DateTime? _lastScan;
+    private DateTime? _lastSqlRefresh;
+    private SqlTabSettings _sqlSettings = new();
+    private SqlDashboardInfo? _sqlInfo;
 
     public ObservableCollection<ServiceRow> Services { get; } =
         new(ServiceCatalog.All.Select(definition => new ServiceRow(definition)));
@@ -38,6 +46,8 @@ public partial class MainWindow : Window
     public ObservableCollection<HistoryEntry> HistoryEntries { get; } = [];
     public ObservableCollection<WindowsEventEntry> WindowsEvents { get; } = [];
     public ObservableCollection<GroupHealthSummary> GroupSummaries { get; } = [];
+    public ObservableCollection<SqlBackupRow> SqlBackupRows { get; } = [];
+    public ObservableCollection<SqlFileInfo> SqlFiles { get; } = [];
 
     public MainWindow()
     {
@@ -48,6 +58,17 @@ public partial class MainWindow : Window
         ServiceGrid.ItemsSource = _serviceView;
         EventsGrid.ItemsSource = _eventView;
         _eventView.Filter = IsEventVisible;
+        try
+        {
+            _sqlSettings = _sqlSettingsStore.Load();
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"Could not load SQL settings: {exception.Message}";
+        }
+
+        SqlServerInput.Text = _sqlSettings.Server;
+        LoadSqlMaintenanceSettings();
         try
         {
             _themeMode = _themePreferences.Load();
@@ -163,14 +184,20 @@ public partial class MainWindow : Window
 
     private async void DashboardTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (e.Source != DashboardTabs ||
-            DashboardTabs.SelectedItem is not TabItem { Tag: "Events" } ||
-            _eventsLoaded)
+        if (e.Source != DashboardTabs || DashboardTabs.SelectedItem is not TabItem selectedTab)
         {
             return;
         }
 
-        await RefreshEventsAsync();
+        if (selectedTab.Tag as string == "Events" && !_eventsLoaded)
+        {
+            await RefreshEventsAsync();
+        }
+        else if (selectedTab.Tag as string == "Sql" &&
+                 (_lastSqlRefresh is null || DateTime.Now - _lastSqlRefresh > TimeSpan.FromMinutes(1)))
+        {
+            await RefreshSqlAsync();
+        }
     }
 
     private void EventFilter_Changed(object sender, RoutedEventArgs e) =>
@@ -178,6 +205,34 @@ public partial class MainWindow : Window
 
     private async void RefreshEvents_Click(object sender, RoutedEventArgs e) =>
         await RefreshEventsAsync();
+
+    private async void RefreshSql_Click(object sender, RoutedEventArgs e) =>
+        await RefreshSqlAsync();
+
+    private void SaveSqlMaintenanceSettings_Click(object sender, RoutedEventArgs e) =>
+        SaveSqlMaintenanceSettings();
+
+    private async void RunSqlMaintenance_Click(object sender, RoutedEventArgs e) =>
+        await RunSqlMaintenanceAsync();
+
+    private void CopySqlSummary_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(BuildSqlSummary());
+            SqlStatusText.Text = "SQL summary copied to the clipboard.";
+        }
+        catch (Exception exception)
+        {
+            SqlStatusText.Text = $"Could not copy SQL summary: {exception.Message}";
+        }
+    }
+
+    private void OpenLastBackup_Click(object sender, RoutedEventArgs e) =>
+        OpenBackupLocation(_sqlInfo?.LastBackupPath ?? string.Empty, selectFile: true);
+
+    private void OpenDefaultBackup_Click(object sender, RoutedEventArgs e) =>
+        OpenBackupLocation(_sqlInfo?.DefaultBackupPath ?? string.Empty, selectFile: false);
 
     private void ClearEvents_Click(object sender, RoutedEventArgs e)
     {
@@ -298,6 +353,500 @@ public partial class MainWindow : Window
         {
             _isWorking = false;
         }
+    }
+
+    private async Task<bool> RefreshSqlAsync()
+    {
+        if (_sqlBusy)
+        {
+            return false;
+        }
+
+        var server = SqlServerInput.Text.Trim();
+        if (server.Length == 0)
+        {
+            SqlStatusText.Text = "Enter a SQL Server name or instance.";
+            return false;
+        }
+
+        _sqlSettings.Server = server;
+        try
+        {
+            _sqlSettingsStore.Save(_sqlSettings);
+        }
+        catch (Exception exception)
+        {
+            SqlStatusText.Text = $"Could not save SQL Server settings: {exception.Message}";
+            return false;
+        }
+
+        _sqlBusy = true;
+        SqlRefreshButton.IsEnabled = false;
+        RunSqlMaintenanceButton.IsEnabled = false;
+        SqlStatusText.Text = $"Reading SQL Server {server}...";
+        try
+        {
+            var info = await Task.Run(() =>
+                _sqlDashboardService.ReadDashboard(server, _sqlInfo?.Database ?? string.Empty));
+            _sqlInfo = info;
+            _lastSqlRefresh = DateTime.Now;
+            PopulateSqlDashboard(info);
+            RunSqlMaintenanceButton.IsEnabled = true;
+            var status = $"Read from {server} at {_lastSqlRefresh.Value:HH:mm:ss}.";
+            if (info.Notes.Count > 0)
+            {
+                status += " " + string.Join(" ", info.Notes);
+            }
+
+            SqlStatusText.Text = status;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _sqlInfo = null;
+            ClearSqlDashboard();
+            SqlStatusText.Text = $"Could not read SQL Server {server}: {exception.Message}";
+            return false;
+        }
+        finally
+        {
+            _sqlBusy = false;
+            SqlRefreshButton.IsEnabled = true;
+            RunSqlMaintenanceButton.IsEnabled = _sqlInfo is not null;
+        }
+    }
+
+    private void PopulateSqlDashboard(SqlDashboardInfo info)
+    {
+        SqlDatabaseVersion.Text = !string.IsNullOrWhiteSpace(info.DatabaseFullVersion)
+            ? info.DatabaseFullVersion
+            : !string.IsNullOrWhiteSpace(info.DatabaseVersion)
+                ? info.DatabaseVersion
+                : info.Database.Length > 0 ? "Version not found" : "EMBED database not found";
+
+        var databaseDetails = new List<string>();
+        if (!string.IsNullOrWhiteSpace(info.DatabaseVersion))
+        {
+            databaseDetails.Add($"Version {info.DatabaseVersion}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(info.DatabaseInfo))
+        {
+            databaseDetails.Add($"Informational {info.DatabaseInfo}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(info.Database))
+        {
+            databaseDetails.Add($"Database {info.Database}");
+        }
+
+        SqlDatabaseDetails.Text = string.Join("   ·   ", databaseDetails);
+        SqlServerEdition.Text = $"{info.FriendlyVersion}  {info.Edition}".Trim();
+        SqlServerBuild.Text = string.Join(" · ", new[]
+        {
+            info.ProductVersion,
+            info.ProductLevel,
+            info.UpdateLevel
+        }.Where(value => !string.IsNullOrWhiteSpace(value))) + $"   ({info.ServerName})";
+        SqlServerUptime.Text = info.StartTime is { } startTime
+            ? $"Running since {startTime:yyyy-MM-dd HH:mm} ({FormatAge(startTime)})"
+            : "Uptime unavailable";
+
+        SqlBackupRows.Clear();
+        SqlBackupRows.Add(CreateBackupRow("Full", info.FullBackup, "No full backup on record"));
+        SqlBackupRows.Add(CreateBackupRow("Differential", info.DifferentialBackup, "None on record"));
+        SqlBackupRows.Add(CreateBackupRow(
+            "Transaction log",
+            info.LogBackup,
+            info.RecoveryModel == "SIMPLE"
+                ? "Not used (Simple recovery)"
+                : $"None on record ({info.RecoveryModel} recovery)"));
+        SqlLastBackupPath.Text = string.IsNullOrWhiteSpace(info.LastBackupPath)
+            ? "No backups on record"
+            : IsFilePath(info.LastBackupPath)
+                ? info.LastBackupPath
+                : $"{info.LastBackupPath} (backup device, not a file path)";
+        SqlDefaultBackupPath.Text = string.IsNullOrWhiteSpace(info.DefaultBackupPath)
+            ? "Unknown (requires SQL Server 2019+ or permission to read)"
+            : info.DefaultBackupPath;
+
+        SqlLogSize.Text = info.Database.Length > 0 ? FormatSize(info.LogMb) : "—";
+        SqlLogUsed.Text = info.LogMb > 0
+            ? $"{FormatSize(info.LogUsedMb)} used ({info.LogUsedMb / info.LogMb:P0})"
+            : string.Empty;
+        SqlDataSize.Text = info.Database.Length > 0 ? FormatSize(info.DataMb) : "—";
+        SqlDataUsed.Text = info.DataMb > 0
+            ? $"{FormatSize(info.DataUsedMb)} used ({info.DataUsedMb / info.DataMb:P0})"
+            : string.Empty;
+        SqlRecoveryModel.Text = string.IsNullOrWhiteSpace(info.RecoveryModel)
+            ? "—"
+            : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(info.RecoveryModel.ToLowerInvariant());
+        SqlLogReuseWait.Text = string.IsNullOrWhiteSpace(info.LogReuseWait)
+            ? string.Empty
+            : $"Log waiting on: {info.LogReuseWait}";
+
+        SqlFiles.Clear();
+        foreach (var file in info.Files)
+        {
+            SqlFiles.Add(file);
+        }
+
+        var warnings = new List<string>();
+        if (info.RecoveryModel.Length > 0 &&
+            info.RecoveryModel != "SIMPLE" &&
+            info.LogBackup is null)
+        {
+            warnings.Add(
+                $"{info.RecoveryModel} recovery has no transaction-log backup on record; the log can keep growing.");
+        }
+
+        if (info.DataMb > 0 && info.LogMb > info.DataMb)
+        {
+            warnings.Add("The transaction log is larger than the data files.");
+        }
+
+        if (info.Edition.StartsWith("Express", StringComparison.OrdinalIgnoreCase) && info.DataMb >= 8192)
+        {
+            warnings.Add($"The data files are {FormatSize(info.DataMb)}; SQL Server Express has a 10 GB database limit.");
+        }
+
+        warnings.AddRange(info.Notes);
+        SqlWarningsText.Text = string.Join(Environment.NewLine, warnings);
+    }
+
+    private void ClearSqlDashboard()
+    {
+        SqlDatabaseVersion.Text = "—";
+        SqlDatabaseDetails.Text = string.Empty;
+        SqlServerEdition.Text = "—";
+        SqlServerBuild.Text = string.Empty;
+        SqlServerUptime.Text = string.Empty;
+        SqlBackupRows.Clear();
+        SqlFiles.Clear();
+        SqlLastBackupPath.Text = "—";
+        SqlDefaultBackupPath.Text = "—";
+        SqlLogSize.Text = "—";
+        SqlLogUsed.Text = string.Empty;
+        SqlDataSize.Text = "—";
+        SqlDataUsed.Text = string.Empty;
+        SqlRecoveryModel.Text = "—";
+        SqlLogReuseWait.Text = string.Empty;
+        SqlWarningsText.Text = string.Empty;
+    }
+
+    private void LoadSqlMaintenanceSettings()
+    {
+        var settings = _sqlSettings.Maintenance;
+        SqlLogicalLogNameInput.Text = settings.LogicalLogName;
+        SqlShrinkTargetInput.Text = settings.ShrinkTargetMb.ToString(CultureInfo.InvariantCulture);
+        SqlGrowthInput.Text = settings.GrowthMb.ToString(CultureInfo.InvariantCulture);
+        SqlBackupDirectoryInput.Text = settings.BackupDirectory;
+        SqlFullBackupAgeInput.Text = settings.FullBackupMaxAgeMinutes.ToString(CultureInfo.InvariantCulture);
+        UpdateSqlMaintenancePlan(settings);
+    }
+
+    private void SaveSqlMaintenanceSettings()
+    {
+        if (!TryReadSqlMaintenanceSettings(out var settings, out var error))
+        {
+            SqlMaintenanceSettingsStatus.Text = error;
+            return;
+        }
+
+        try
+        {
+            _sqlSettings.Maintenance = settings;
+            _sqlSettingsStore.Save(_sqlSettings);
+            UpdateSqlMaintenancePlan(settings);
+            SqlMaintenanceSettingsStatus.Text = $"Saved at {DateTime.Now:HH:mm:ss}. Backup file: ECS7_Log.trn.";
+        }
+        catch (Exception exception)
+        {
+            SqlMaintenanceSettingsStatus.Text = $"Could not save settings: {exception.Message}";
+        }
+    }
+
+    private bool TryReadSqlMaintenanceSettings(out SqlMaintenanceSettings settings, out string error)
+    {
+        settings = new SqlMaintenanceSettings
+        {
+            LogicalLogName = SqlLogicalLogNameInput.Text.Trim(),
+            BackupDirectory = SqlBackupDirectoryInput.Text.Trim().TrimEnd('\\')
+        };
+        if (!int.TryParse(SqlShrinkTargetInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var shrinkTarget))
+        {
+            error = "Shrink target must be a whole number from 1 to 10,240 MB.";
+            return false;
+        }
+
+        if (!int.TryParse(SqlGrowthInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var growth))
+        {
+            error = "File growth must be a whole number from 1 to 10,240 MB.";
+            return false;
+        }
+
+        if (!int.TryParse(SqlFullBackupAgeInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fullBackupAge))
+        {
+            error = "Maximum full backup age must be a whole number from 5 to 1,440 minutes.";
+            return false;
+        }
+
+        settings.ShrinkTargetMb = shrinkTarget;
+        settings.GrowthMb = growth;
+        settings.FullBackupMaxAgeMinutes = fullBackupAge;
+        try
+        {
+            SqlDashboardService.ValidateMaintenanceSettings(settings);
+            error = string.Empty;
+            return true;
+        }
+        catch (ArgumentException exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    private void UpdateSqlMaintenancePlan(SqlMaintenanceSettings settings)
+    {
+        var backupPath = settings.BackupDirectory.TrimEnd('\\') + @"\ECS7_Log.trn";
+        SqlMaintenancePlan.Text =
+            $"Backs up ECS7 to {backupPath}, shrinks {settings.LogicalLogName} to {settings.ShrinkTargetMb:N0} MB, " +
+            $"then verifies {settings.GrowthMb:N0} MB growth and a 10,240 MB maximum.";
+    }
+
+    private async Task RunSqlMaintenanceAsync()
+    {
+        if (_sqlBusy)
+        {
+            return;
+        }
+
+        if (_sqlInfo is null && !await RefreshSqlAsync())
+        {
+            SqlMaintenanceStatus.Text = "Connect to SQL Server and refresh before running log maintenance.";
+            return;
+        }
+
+        if (!TryReadSqlMaintenanceSettings(out var settings, out var settingsError))
+        {
+            SqlMaintenanceStatus.Text = settingsError;
+            return;
+        }
+
+        try
+        {
+            _sqlSettings.Maintenance = settings;
+            _sqlSettings.Server = SqlServerInput.Text.Trim();
+            _sqlSettingsStore.Save(_sqlSettings);
+            UpdateSqlMaintenancePlan(settings);
+        }
+        catch (Exception exception)
+        {
+            SqlMaintenanceStatus.Text = $"Could not save settings: {exception.Message}";
+            return;
+        }
+
+        var backupPath = settings.BackupDirectory.TrimEnd('\\') + @"\ECS7_Log.trn";
+        var confirmation = MessageBox.Show(
+            this,
+            $"Back up and shrink ECS7 log file '{settings.LogicalLogName}' on {_sqlSettings.Server}?\n\n" +
+            $"Backup: {backupPath}\n" +
+            $"Shrink target: {settings.ShrinkTargetMb:N0} MB\n" +
+            $"Growth: {settings.GrowthMb:N0} MB; maximum: 10,240 MB\n" +
+            $"Required recent full backup: {settings.FullBackupMaxAgeMinutes:N0} minutes\n\n" +
+            "The backup directory is on the SQL Server host, and its SQL Server service account must be able to write there. " +
+            "If ECS7_Log.trn already exists, another backup set will be appended. This operation modifies the database. Continue?",
+            "Confirm ECS7 log maintenance",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _sqlBusy = true;
+        SqlRefreshButton.IsEnabled = false;
+        RunSqlMaintenanceButton.IsEnabled = false;
+        SqlMaintenanceStatus.Text = $"Running backup, shrink, and file-setting verification on {_sqlSettings.Server}...";
+        string? resultMessage = null;
+        try
+        {
+            var result = await Task.Run(() =>
+                _sqlDashboardService.RunLogMaintenance(_sqlSettings.Server, settings));
+            resultMessage = result.ShrinkTargetReached
+                ? $"Completed at {DateTime.Now:HH:mm:ss}. {result.LogicalLogName} is {result.SizeMb:N1} MB; " +
+                  $"{result.ShrinkTargetMb:N0} MB target and file growth settings verified."
+                : $"Backup and file settings verified, but {result.LogicalLogName} remains {result.SizeMb:N1} MB " +
+                  $"(target {result.ShrinkTargetMb:N0} MB not reached). Log reuse wait: {result.LogReuseWait}.";
+        }
+        catch (SqlMaintenanceException exception)
+        {
+            resultMessage = exception.BackupCompleted
+                ? $"Log backup succeeded, but {exception.Message}"
+                : $"Log maintenance stopped before a successful backup: {exception.Message}";
+        }
+        catch (Exception exception)
+        {
+            resultMessage = $"Log maintenance failed: {exception.Message}";
+        }
+        finally
+        {
+            _sqlBusy = false;
+            SqlRefreshButton.IsEnabled = true;
+            RunSqlMaintenanceButton.IsEnabled = _sqlInfo is not null;
+        }
+
+        var refreshSucceeded = await RefreshSqlAsync();
+        if (!refreshSucceeded && resultMessage is not null)
+        {
+            resultMessage += $" SQL refresh also failed: {SqlStatusText.Text}";
+        }
+
+        if (resultMessage is not null)
+        {
+            SqlMaintenanceStatus.Text = resultMessage;
+        }
+    }
+
+    private static SqlBackupRow CreateBackupRow(string kind, SqlBackupInfo? backup, string emptyMessage)
+    {
+        if (backup is null)
+        {
+            return new SqlBackupRow(kind, emptyMessage, string.Empty, string.Empty, string.Empty);
+        }
+
+        var copyOnly = backup.CopyOnly ? " · copy-only" : string.Empty;
+        return new SqlBackupRow(
+            kind,
+            backup.Finished.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            FormatAge(backup.Finished),
+            FormatSize(backup.SizeMb),
+            backup.Device + copyOnly);
+    }
+
+    private string BuildSqlSummary()
+    {
+        if (_sqlInfo is not { } info)
+        {
+            return $"SQL: could not read {_sqlSettings.Server} - {SqlStatusText.Text}";
+        }
+
+        var fullVersion = !string.IsNullOrWhiteSpace(info.DatabaseFullVersion)
+            ? info.DatabaseFullVersion
+            : info.DatabaseVersion;
+        return string.Join(Environment.NewLine, new[]
+        {
+            $"Database: {info.Database} on {_sqlSettings.Server}",
+            $"Database full version: {fullVersion}",
+            $"Last full backup: {CreateBackupRow("Full", info.FullBackup, "No full backup on record").Finished}",
+            $"Last differential backup: {CreateBackupRow("Differential", info.DifferentialBackup, "None on record").Finished}",
+            $"Last transaction-log backup: {CreateBackupRow("Transaction log", info.LogBackup, "None on record").Finished}",
+            $"Latest backup path: {info.LastBackupPath}",
+            $"Default backup folder: {info.DefaultBackupPath}",
+            $"Log files: {FormatSize(info.LogMb)}; {FormatSize(info.LogUsedMb)} used",
+            $"Data files: {FormatSize(info.DataMb)}; {FormatSize(info.DataUsedMb)} used",
+            $"Recovery model: {info.RecoveryModel}",
+            $"SQL Server: {info.FriendlyVersion} {info.Edition} {info.ProductVersion} ({info.ServerName})"
+        });
+    }
+
+    private void OpenBackupLocation(string path, bool selectFile)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            SqlStatusText.Text = "No backup location is available to open.";
+            return;
+        }
+
+        var openablePath = ResolveOpenablePath(path);
+        if (openablePath is null)
+        {
+            SqlStatusText.Text = $"That location cannot be opened from this PC: {path}";
+            return;
+        }
+
+        try
+        {
+            var explorer = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+            if (selectFile && File.Exists(openablePath))
+            {
+                explorer.ArgumentList.Add($"/select,{openablePath}");
+            }
+            else
+            {
+                var folder = selectFile ? Path.GetDirectoryName(openablePath) : openablePath;
+                if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+                {
+                    SqlStatusText.Text = $"Folder not reachable from this PC: {folder ?? openablePath}";
+                    return;
+                }
+
+                explorer.ArgumentList.Add(folder);
+            }
+
+            Process.Start(explorer);
+        }
+        catch (Exception exception)
+        {
+            SqlStatusText.Text = $"Could not open backup location: {exception.Message}";
+        }
+    }
+
+    private string? ResolveOpenablePath(string path)
+    {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        if (!IsFilePath(path))
+        {
+            return null;
+        }
+
+        var host = _sqlSettings.Server.Split(['\\', ','], StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault()?.Replace("tcp:", string.Empty, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(host) ||
+            host is "." or "(local)" or "localhost" or "127.0.0.1" ||
+            string.Equals(host, Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+        {
+            return path;
+        }
+
+        return $@"\\{host}\{char.ToUpperInvariant(path[0])}$\{path[3..]}";
+    }
+
+    private static bool IsFilePath(string path) =>
+        path.Length >= 3 &&
+        char.IsAsciiLetter(path[0]) &&
+        path[1] == ':' &&
+        path[2] == '\\';
+
+    private static string FormatSize(double megabytes) =>
+        megabytes >= 1024
+            ? $"{megabytes / 1024:N1} GB"
+            : $"{megabytes:N0} MB";
+
+    private static string FormatAge(DateTime time)
+    {
+        var age = DateTime.Now - time;
+        if (age.TotalMinutes < 1)
+        {
+            return "just now";
+        }
+
+        if (age.TotalHours < 1)
+        {
+            return $"{(int)age.TotalMinutes} min ago";
+        }
+
+        if (age.TotalDays < 1)
+        {
+            return $"{age.Hours}h {age.Minutes}m ago";
+        }
+
+        return $"{age.Days}d {age.Hours}h ago";
     }
 
     private bool IsEventVisible(object item)

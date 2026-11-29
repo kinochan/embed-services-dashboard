@@ -130,6 +130,334 @@
                 </Grid>
             </TabItem>
 
+            <TabItem Header="SQL" Tag="Sql">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource ControlBackground}"
+                            BorderBrush="{DynamicResource ControlBorder}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="SQL Server"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0"
+                                       FontWeight="SemiBold" />
+                            <TextBox x:Name="SqlServerInput"
+                                     Grid.Column="1"
+                                     MinWidth="180"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="Server, server\instance, or server,port" />
+                            <Button x:Name="SqlRefreshButton"
+                                    Grid.Column="2"
+                                    Content="Connect / Refresh"
+                                    Margin="8,0,0,0"
+                                    Padding="12,6"
+                                    Click="RefreshSql_Click" />
+                            <Button Grid.Column="3"
+                                    Content="Copy Summary"
+                                    Margin="8,0,0,0"
+                                    Padding="12,6"
+                                    Click="CopySqlSummary_Click" />
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="SqlStatusText"
+                               Grid.Row="1"
+                               Margin="2,8,2,2"
+                               Foreground="{DynamicResource TextSecondary}"
+                               TextWrapping="Wrap"
+                               Text="Connect to SQL Server to load database and backup details." />
+
+                    <TabControl Grid.Row="2" Margin="0,8,0,0">
+                        <TabItem Header="Overview">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="12">
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{DynamicResource ControlBackground}"
+                                                CornerRadius="6"
+                                                Padding="16"
+                                                Margin="0,0,6,0">
+                                            <StackPanel>
+                                                <TextBlock Text="EMBED DATABASE"
+                                                           Foreground="{DynamicResource Accent}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock x:Name="SqlDatabaseVersion"
+                                                           Text="—"
+                                                           FontSize="26"
+                                                           FontWeight="Bold"
+                                                           Margin="0,4,0,2" />
+                                                <TextBlock x:Name="SqlDatabaseDetails"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Column="1"
+                                                Background="{DynamicResource ControlBackground}"
+                                                CornerRadius="6"
+                                                Padding="16"
+                                                Margin="6,0,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="SQL SERVER"
+                                                           Foreground="{DynamicResource Accent}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock x:Name="SqlServerEdition"
+                                                           Text="—"
+                                                           FontSize="16"
+                                                           FontWeight="SemiBold"
+                                                           Margin="0,6,0,2" />
+                                                <TextBlock x:Name="SqlServerBuild"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock x:Name="SqlServerUptime"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Background="{DynamicResource ControlBackground}"
+                                            CornerRadius="6"
+                                            Padding="16"
+                                            Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="BACKUP HISTORY"
+                                                       Foreground="{DynamicResource Accent}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Margin="0,0,0,8" />
+                                            <DataGrid x:Name="SqlBackupsGrid"
+                                                      ItemsSource="{Binding SqlBackupRows}"
+                                                      AutoGenerateColumns="False"
+                                                      IsReadOnly="True"
+                                                      CanUserAddRows="False"
+                                                      HeadersVisibility="Column"
+                                                      MinHeight="130"
+                                                      MaxHeight="180">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Backup type" Binding="{Binding Type}" Width="130" />
+                                                    <DataGridTextColumn Header="Finished" Binding="{Binding Finished}" Width="160" />
+                                                    <DataGridTextColumn Header="Age" Binding="{Binding Age}" Width="110" />
+                                                    <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="100" />
+                                                    <DataGridTextColumn Header="Device / path" Binding="{Binding Details}" Width="*" />
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Latest backup path"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Top"
+                                                           Margin="0,0,8,0" />
+                                                <TextBlock x:Name="SqlLastBackupPath"
+                                                           Grid.Column="1"
+                                                           Text="—"
+                                                           TextWrapping="Wrap"
+                                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                                <TextBlock Grid.Column="2"
+                                                           Text="Default folder"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Top"
+                                                           Margin="14,0,8,0" />
+                                                <TextBlock x:Name="SqlDefaultBackupPath"
+                                                           Grid.Column="3"
+                                                           Text="—"
+                                                           TextWrapping="Wrap"
+                                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button Content="Open Last Backup Location"
+                                                        Margin="0,0,8,0"
+                                                        Click="OpenLastBackup_Click" />
+                                                <Button Content="Open Default Backup Folder"
+                                                        Click="OpenDefaultBackup_Click" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="{DynamicResource ControlBackground}"
+                                            CornerRadius="6"
+                                            Padding="16"
+                                            Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="DATABASE FILES"
+                                                       Foreground="{DynamicResource Accent}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Margin="0,0,0,10" />
+                                            <UniformGrid Columns="3" Margin="0,0,0,12">
+                                                <StackPanel Margin="0,0,10,0">
+                                                    <TextBlock Text="LOG FILES" Foreground="{DynamicResource TextSecondary}" FontSize="10" FontWeight="SemiBold" />
+                                                    <TextBlock x:Name="SqlLogSize" Text="—" FontSize="22" FontWeight="Bold" />
+                                                    <TextBlock x:Name="SqlLogUsed" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,10,0">
+                                                    <TextBlock Text="DATA FILES" Foreground="{DynamicResource TextSecondary}" FontSize="10" FontWeight="SemiBold" />
+                                                    <TextBlock x:Name="SqlDataSize" Text="—" FontSize="22" FontWeight="Bold" />
+                                                    <TextBlock x:Name="SqlDataUsed" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="RECOVERY MODEL" Foreground="{DynamicResource TextSecondary}" FontSize="10" FontWeight="SemiBold" />
+                                                    <TextBlock x:Name="SqlRecoveryModel" Text="—" FontSize="22" FontWeight="Bold" />
+                                                    <TextBlock x:Name="SqlLogReuseWait" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </UniformGrid>
+                                            <DataGrid x:Name="SqlFilesGrid"
+                                                      ItemsSource="{Binding SqlFiles}"
+                                                      AutoGenerateColumns="False"
+                                                      IsReadOnly="True"
+                                                      CanUserAddRows="False"
+                                                      HeadersVisibility="Column"
+                                                      MinHeight="100"
+                                                      MaxHeight="220">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Type" Binding="{Binding FileType}" Width="90" />
+                                                    <DataGridTextColumn Header="Logical name" Binding="{Binding Name}" Width="150" />
+                                                    <DataGridTextColumn Header="Size (MB)" Binding="{Binding SizeMb, StringFormat=N1}" Width="100" />
+                                                    <DataGridTextColumn Header="Used (MB)" Binding="{Binding UsedMb, StringFormat=N1}" Width="100" />
+                                                    <DataGridTextColumn Header="Physical path" Binding="{Binding Path}" Width="*" />
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                            <TextBlock x:Name="SqlWarningsText"
+                                                       Foreground="{DynamicResource OtherColor}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,10,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <TabItem Header="Log Maintenance">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <Grid Margin="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3*" />
+                                        <ColumnDefinition Width="2*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="{DynamicResource ControlBackground}"
+                                            CornerRadius="6"
+                                            Padding="16"
+                                            Margin="0,0,6,0">
+                                        <StackPanel>
+                                            <TextBlock Text="ECS7 TRANSACTION LOG"
+                                                       Foreground="{DynamicResource Accent}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="Configure the log backup, shrink target, and file growth. Values are saved per Windows user."
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,14" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="190" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Logical log file name" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlLogicalLogNameInput" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="1" Text="Shrink target (MB)" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlShrinkTargetInput" Grid.Row="1" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="2" Text="File growth increment (MB)" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlGrowthInput" Grid.Row="2" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="3" Text="Backup directory on SQL host" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlBackupDirectoryInput" Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="4" Text="Maximum full backup age (minutes)" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" />
+                                                <TextBox x:Name="SqlFullBackupAgeInput" Grid.Row="4" Grid.Column="1" Width="110" HorizontalAlignment="Left" />
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                                <Button Content="Save Settings"
+                                                        Click="SaveSqlMaintenanceSettings_Click" />
+                                                <TextBlock x:Name="SqlMaintenanceSettingsStatus"
+                                                           Margin="12,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1">
+                                        <Border Background="{DynamicResource ControlBackground}"
+                                                CornerRadius="6"
+                                                Padding="16"
+                                                Margin="6,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="MAINTENANCE PLAN"
+                                                           Foreground="{DynamicResource Accent}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock x:Name="SqlMaintenancePlan"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,8,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="{DynamicResource ControlBackground}"
+                                                CornerRadius="6"
+                                                Padding="16"
+                                                Margin="6,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="SAFETY CHECKS"
+                                                           Foreground="{DynamicResource OtherColor}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock Text="Requires an online ECS7 database, FULL or BULK_LOGGED recovery, a recent full backup, and the configured logical log file. The backup file is ECS7_Log.trn on the SQL Server host."
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,8,0,0" />
+                                                <TextBlock Text="A confirmation is required before changes. The log backup is retained; shrink is best-effort and may not reach the target."
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,8,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Button x:Name="RunSqlMaintenanceButton"
+                                                Content="Backup + Shrink Log"
+                                                Margin="6,0,0,8"
+                                                Padding="14,9"
+                                                IsEnabled="False"
+                                                Click="RunSqlMaintenance_Click" />
+                                        <TextBlock x:Name="SqlMaintenanceStatus"
+                                                   Margin="6,0,0,0"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </TabItem>
+
             <TabItem Header="History">
                 <Grid Margin="10">
                     <Grid.RowDefinitions>
