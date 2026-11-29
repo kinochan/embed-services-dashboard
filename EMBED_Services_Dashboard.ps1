@@ -88,6 +88,7 @@ v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla S
 v2.26.0: Added initial support for VLAN monitoring and packet capture capabilities within the dashboard.
 v2.26.4: Minor fixes and improvements to VLAN monitoring and packet capture features.
 v2.26.5: Minor fixes and improvements to the UniFi API intergration
+v2.26.6: Added monitored services and improved handling of service recovery and auto-start attempts.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
