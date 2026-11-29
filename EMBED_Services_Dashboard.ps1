@@ -87,6 +87,7 @@ v2.25.10: Continued improvements to station snapshot, log handling, and exe dete
 v2.25.11: Adding FileZilla Server FTP server monitoring to the list (FileZilla Server)
 v2.26.0: Added initial support for VLAN monitoring and packet capture capabilities within the dashboard.
 v2.26.4: Minor fixes and improvements to VLAN monitoring and packet capture features.
+v2.26.5: Minor fixes and improvements to the UniFi API intergration
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -120,22 +121,22 @@ try {
     $consoleWindow = [Native.Win]::GetConsoleWindow()
     if ($consoleWindow -ne [IntPtr]::Zero -and [Native.Win]::GetConsoleProcessList((New-Object 'uint32[]' 4), 4) -le 1) { [void][Native.Win]::ShowWindow($consoleWindow, 0) }
 } catch {}
-$script:AppVersion = '2.26.4'
+$script:AppVersion = '2.26.5'
 $script:SelfPath   = $PSCommandPath      # used by the updater to replace this file
 # Service definitions
 $script:ServiceDefs = @(
-    [ordered]@{ Name = 'ECSGenSvc';         Display = 'EMBED General Service';      Group = 'Core' }
-    [ordered]@{ Name = 'EmbedAPI';          Display = 'EMBED API';                  Group = 'API'  }
-    [ordered]@{ Name = 'ECS-KioskService';  Display = 'EMBED Kiosk Service';        Group = 'Core' }
-    [ordered]@{ Name = 'EcsReportsService'; Display = 'EMBED Reports Service';      Group = 'Core' }
-    [ordered]@{ Name = 'ECSInterface';      Display = 'EMBED Interface Service';    Group = 'Core' }
-    [ordered]@{ Name = 'ECS-CenterEdgeGatewaySvc'; Display = 'CenterEdge Gateway';       Group = 'API'  }
-    [ordered]@{ Name = 'Embed-ESP';         Display = 'EMBED ESP Service';          Group = 'API'  }
-    [ordered]@{ Name = 'MSSQLSERVER';       Display = 'SQL Server';                 Group = 'SQL'  }
-    [ordered]@{ Name = 'SQLBrowser';        Display = 'SQL Browser';                Group = 'SQL'  }
-    [ordered]@{ Name = 'FileZilla Server';  Display = 'FileZilla Server';           Group = 'FTP'  }
-    [ordered]@{ Name = 'TeamViewer';        Display = 'TeamViewer';                 Group = 'Remote'; MonitorOnly = $true }
-    [ordered]@{ Name = 'AnyDesk';           Display = 'AnyDesk';                    Group = 'Remote'; MonitorOnly = $true }
+    [ordered]@{ Name = 'ECSGenSvc';                 Display = 'EMBED General Service';      Group = 'Core' }
+    [ordered]@{ Name = 'EmbedAPI';                  Display = 'EMBED API';                  Group = 'API'  }
+    [ordered]@{ Name = 'ECS-KioskService';          Display = 'EMBED Kiosk Service';        Group = 'Core' }
+    [ordered]@{ Name = 'EcsReportsService';         Display = 'EMBED Reports Service';      Group = 'Core' }
+    [ordered]@{ Name = 'ECSInterface';              Display = 'EMBED Interface Service';    Group = 'Core' }
+    [ordered]@{ Name = 'ECS-CenterEdgeGatewaySvc';  Display = 'CenterEdge Gateway';         Group = 'API'  }
+    [ordered]@{ Name = 'Embed-ESP';                 Display = 'EMBED ESP Service';          Group = 'API'  }
+    [ordered]@{ Name = 'MSSQLSERVER';               Display = 'SQL Server';                 Group = 'SQL'  }
+    [ordered]@{ Name = 'SQLBrowser';                Display = 'SQL Browser';                Group = 'SQL'  }
+    [ordered]@{ Name = 'FileZilla Server';          Display = 'FileZilla Server';           Group = 'FTP'  }
+    [ordered]@{ Name = 'TeamViewer';                Display = 'TeamViewer';                 Group = 'Remote'; MonitorOnly = $true }
+    [ordered]@{ Name = 'AnyDesk';                   Display = 'AnyDesk';                    Group = 'Remote'; MonitorOnly = $true }
 )
 # Runtime state
 $script:HistoryList    = New-Object System.Collections.ObjectModel.ObservableCollection[PSObject]
@@ -1060,6 +1061,8 @@ function Save-Config {
                 <DataGridTextColumn Header="UniFi match"  Binding="{Binding UnifiStatus}" Width="150"/>
                 <DataGridTextColumn Header="UniFi AP"     Binding="{Binding UnifiAp}"     Width="150"/>
                 <DataGridTextColumn Header="UniFi MAC"    Binding="{Binding UnifiMac}"    Width="145"/>
+                <DataGridTextColumn Header="AP uptime"    Binding="{Binding UnifiApUptime}" Width="120"/>
+                <DataGridTextColumn Header="AP radio TX retries" Binding="{Binding UnifiApRetries}" Width="200"/>
               </DataGrid.Columns>
             </DataGrid>
           </Grid>
@@ -7211,6 +7214,8 @@ function Complete-ReaderLoad {
             UnifiStatus = ''
             UnifiAp     = ''
             UnifiMac    = ''
+            UnifiApUptime = ''
+            UnifiApRetries = ''
             Retired     = $retired
             IsSwiper    = $true
         }
@@ -7303,10 +7308,10 @@ function Get-ReaderTabText {
         "Server: $env:COMPUTERNAME   Database: $($r.Database) on $($script:GuruSqlServer)",
         "Swiper units: $($txtRdSwipers.Text) ($($txtRdSwipersSub.Text))   Reader units: $($txtRdReaders.Text)   STS: $($txtRdSts.Text)   STP: $($txtRdStp.Text)   Paused: $($txtRdPaused.Text)",
         "",
-        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms','UniFi match','UniFi AP','UniFi MAC') -join "`t")
+        (@('Type','Description','Game Id','Reader Id','IP','Paused','Online','Last comms','UniFi match','UniFi AP','UniFi MAC','AP uptime','AP radio TX retries') -join "`t")
     )
     foreach ($x in $script:ReaderList) {
-        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms, $x.UnifiStatus, $x.UnifiAp, $x.UnifiMac) -join "`t")
+        $lines += (@($x.Type, $x.Description, $x.GameId, $x.ReaderId, $x.Ip, $x.Paused, $x.Online, $x.LastComms, $x.UnifiStatus, $x.UnifiAp, $x.UnifiMac, $x.UnifiApUptime, $x.UnifiApRetries) -join "`t")
     }
     $lines -join "`r`n"
 }
@@ -7540,7 +7545,7 @@ namespace EmbedDashboard {
         if ($total -lt 0 -or ($total -eq 0 -and $clients.Count -ne 0) -or ($total -eq 1 -and $clients.Count -ne 1)) {
             throw 'UniFi returned an inconsistent client page.'
         }
-        $status = 'Not found'; $ap = ''; $mac = ''
+        $status = 'Not found'; $ap = ''; $mac = ''; $uptime = ''; $retries = ''; $healthError = ''
         if ($total -gt 1) { $status = 'Ambiguous IP' }
         elseif ($total -eq 1) {
             $client = $clients[0]
@@ -7555,13 +7560,46 @@ namespace EmbedDashboard {
                     $deviceKey = $deviceId.ToString()
                     if (-not $aps.ContainsKey($deviceKey)) {
                         $device = Get-Unifi "/sites/$siteId/devices/$deviceKey"
-                        $aps[$deviceKey] = [string](Get-RequiredProperty $device 'name')
+                        $apName = [string](Get-RequiredProperty $device 'name')
+                        $apUptime = 'N/A'; $apRetries = 'N/A'; $apHealthError = ''
+                        try {
+                            $stats = Get-Unifi "/sites/$siteId/devices/$deviceKey/statistics/latest"
+                            if ($stats.PSObject.Properties['uptimeSec'] -and $null -ne $stats.uptimeSec) {
+                                $seconds = [double]$stats.uptimeSec
+                                if ([double]::IsNaN($seconds) -or [double]::IsInfinity($seconds) -or $seconds -lt 0 -or $seconds -gt [TimeSpan]::MaxValue.TotalSeconds) { throw 'Invalid AP uptime.' }
+                                $duration = [TimeSpan]::FromSeconds($seconds)
+                                $apUptime = '{0}d {1}h {2}m {3}s' -f $duration.Days, $duration.Hours, $duration.Minutes, $duration.Seconds
+                            }
+                            $interfaces = Get-RequiredProperty $stats 'interfaces'
+                            if ($interfaces -and $interfaces.PSObject.Properties['radios'] -and $null -ne $interfaces.radios) {
+                                $radioValues = @()
+                                foreach ($radio in @($interfaces.radios)) {
+                                    $frequency = Get-RequiredProperty $radio 'frequencyGHz'
+                                    $frequencyText = ([double]$frequency).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+                                    $retryText = 'N/A'
+                                    if ($radio.PSObject.Properties['txRetriesPct'] -and $null -ne $radio.txRetriesPct) {
+                                        $percent = [double]$radio.txRetriesPct
+                                        if ([double]::IsNaN($percent) -or [double]::IsInfinity($percent) -or $percent -lt 0 -or $percent -gt 100) { throw 'Invalid AP radio retry percentage.' }
+                                        $retryText = $percent.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture) + '%'
+                                    }
+                                    $radioValues += "${frequencyText} GHz: $retryText"
+                                }
+                                if ($radioValues.Count) { $apRetries = $radioValues -join ', ' }
+                            }
+                        } catch {
+                            $apUptime = 'Error'; $apRetries = 'Error'
+                            $apHealthError = $_.Exception.Message
+                        }
+                        $aps[$deviceKey] = [PSCustomObject]@{ Name = $apName; Uptime = $apUptime; Retries = $apRetries; Error = $apHealthError }
                     }
-                    $ap = $aps[$deviceKey]
+                    $ap = $aps[$deviceKey].Name
+                    $uptime = $aps[$deviceKey].Uptime
+                    $retries = $aps[$deviceKey].Retries
+                    $healthError = $aps[$deviceKey].Error
                 }
             }
         }
-        $results += [PSCustomObject]@{ Ip = $ip; Status = $status; Ap = $ap; Mac = $mac }
+        $results += [PSCustomObject]@{ Ip = $ip; Status = $status; Ap = $ap; Mac = $mac; ApUptime = $uptime; ApRetries = $retries; HealthError = $healthError }
     }
     [PSCustomObject]@{ SiteId = $siteId; Results = $results }
 }
@@ -7603,7 +7641,7 @@ function Start-ReaderUnifi {
         }
     }
     foreach ($row in $script:ReaderRows) {
-        $row.UnifiStatus = ''; $row.UnifiAp = ''; $row.UnifiMac = ''
+        $row.UnifiStatus = ''; $row.UnifiAp = ''; $row.UnifiMac = ''; $row.UnifiApUptime = ''; $row.UnifiApRetries = ''
         $ip = ([string]$row.Ip).Trim()
         if ($ip -and $counts.ContainsKey($ip) -and $counts[$ip] -gt 1) { $row.UnifiStatus = 'Duplicate reader IP' }
     }
@@ -7638,10 +7676,13 @@ function Complete-ReaderUnifi {
             if ($row.UnifiStatus -eq 'Duplicate reader IP' -or -not $ip -or -not $byIp.ContainsKey($ip)) { continue }
             $result = $byIp[$ip]
             $row.UnifiStatus = $result.Status; $row.UnifiAp = $result.Ap; $row.UnifiMac = $result.Mac
+            $row.UnifiApUptime = $result.ApUptime; $row.UnifiApRetries = $result.ApRetries
         }
         Update-ReaderList
         $tls = if ($job.Unverified) { ' Certificate unverified.' } else { '' }
-        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId).$tls IP matches are unverified; not found does not mean offline."
+        $healthErrors = @($response[0].Results | Where-Object { $_.HealthError } | ForEach-Object { "$($_.Ap): $($_.HealthError)" } | Select-Object -Unique)
+        $healthNote = if ($healthErrors.Count) { ' AP health errors: ' + ($healthErrors -join '; ') } else { '' }
+        $txtRdUnifiStatus.Text = "Checked at $((Get-Date).ToString('HH:mm:ss')); site $($response[0].SiteId).$tls IP matches are unverified; not found does not mean offline.$healthNote"
     } catch {
         $errorDetail = $_.Exception
         while ($errorDetail.InnerException) { $errorDetail = $errorDetail.InnerException }
