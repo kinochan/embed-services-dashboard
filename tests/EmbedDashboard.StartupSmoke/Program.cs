@@ -2,6 +2,7 @@ using System.Windows;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -27,6 +28,14 @@ internal static class Program
             CheckWindowIcon(window);
             window.Close();
             Console.WriteLine("Window icon smoke test passed.");
+            return;
+        }
+
+        if (args.Contains("--sql-maintenance-only"))
+        {
+            CheckSqlMaintenanceSettings(window);
+            window.Close();
+            Console.WriteLine("SQL maintenance settings smoke test passed.");
             return;
         }
 
@@ -127,6 +136,30 @@ internal static class Program
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+
+    private static void CheckSqlMaintenanceSettings(MainWindow window)
+    {
+        const string previousSettings = """
+            {"Server":"localhost","Maintenance":{"LogicalLogName":"ECS7_log","ShrinkTargetMb":150,
+            "GrowthMb":64,"BackupDirectory":"E:\\SQL\\BACKUP","FullBackupMaxAgeMinutes":0}}
+            """;
+        var settings = JsonSerializer.Deserialize<SqlTabSettings>(previousSettings)
+            ?? throw new InvalidOperationException("Previous SQL settings could not be read.");
+        SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        if (settings.Maintenance.BackupDirectory != @"E:\SQL\BACKUP" ||
+            settings.Maintenance.LogicalLogName != "ECS7_log")
+            throw new InvalidOperationException("Existing SQL maintenance settings were not retained.");
+        if (window.FindName("SqlFullBackupAgeInput") is not null)
+            throw new InvalidOperationException("The obsolete full-backup age setting is still displayed.");
+
+        settings.Maintenance.ShrinkTargetMb = 0;
+        try
+        {
+            SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+            throw new InvalidOperationException("Invalid shrink target was accepted.");
+        }
+        catch (ArgumentOutOfRangeException) { }
+    }
 
     private static void CheckAccessPointUnifiRange(MainWindow main)
     {

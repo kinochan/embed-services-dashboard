@@ -2067,7 +2067,6 @@ public partial class MainWindow : Window
         SqlShrinkTargetInput.Text = settings.ShrinkTargetMb.ToString(CultureInfo.InvariantCulture);
         SqlGrowthInput.Text = settings.GrowthMb.ToString(CultureInfo.InvariantCulture);
         SqlBackupDirectoryInput.Text = settings.BackupDirectory;
-        SqlFullBackupAgeInput.Text = settings.FullBackupMaxAgeMinutes.ToString(CultureInfo.InvariantCulture);
         UpdateSqlMaintenancePlan(settings);
     }
 
@@ -2111,15 +2110,8 @@ public partial class MainWindow : Window
             return false;
         }
 
-        if (!int.TryParse(SqlFullBackupAgeInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fullBackupAge))
-        {
-            error = "Maximum full backup age must be a whole number from 5 to 1,440 minutes.";
-            return false;
-        }
-
         settings.ShrinkTargetMb = shrinkTarget;
         settings.GrowthMb = growth;
-        settings.FullBackupMaxAgeMinutes = fullBackupAge;
         try
         {
             SqlDashboardService.ValidateMaintenanceSettings(settings);
@@ -2179,8 +2171,8 @@ public partial class MainWindow : Window
             $"Back up and shrink ECS7 log file '{settings.LogicalLogName}' on {_sqlSettings.Server}?\n\n" +
             $"Backup: {backupPath}\n" +
             $"Shrink target: {settings.ShrinkTargetMb:N0} MB\n" +
-            $"Growth: {settings.GrowthMb:N0} MB; maximum: 10,240 MB\n" +
-            $"Required recent full backup: {settings.FullBackupMaxAgeMinutes:N0} minutes\n\n" +
+            $"Growth: {settings.GrowthMb:N0} MB; maximum: 10,240 MB\n\n" +
+            "This is a transaction-log backup, not a full database backup. Ensure your database backups are recoverable. " +
             "The backup directory is on the SQL Server host, and its SQL Server service account must be able to write there. " +
             "If ECS7_Log.trn already exists, another backup set will be appended. This operation modifies the database. Continue?",
             "Confirm ECS7 log maintenance",

@@ -12,5 +12,4 @@ public sealed class SqlMaintenanceSettings
     public int ShrinkTargetMb { get; set; } = 150;
     public int GrowthMb { get; set; } = 64;
     public string BackupDirectory { get; set; } = @"E:\SQL\BACKUP";
-    public int FullBackupMaxAgeMinutes { get; set; } = 30;
 }

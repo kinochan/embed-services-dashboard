@@ -407,7 +407,6 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Grid.Row="0" Text="Logical log file name" VerticalAlignment="Center" Margin="0,0,10,10" />
                                                 <TextBox x:Name="SqlLogicalLogNameInput" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" />
@@ -417,8 +416,6 @@
                                                 <TextBox x:Name="SqlGrowthInput" Grid.Row="2" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
                                                 <TextBlock Grid.Row="3" Text="Backup directory on SQL host" VerticalAlignment="Center" Margin="0,0,10,10" />
                                                 <TextBox x:Name="SqlBackupDirectoryInput" Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" />
-                                                <TextBlock Grid.Row="4" Text="Maximum full backup age (minutes)" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap" />
-                                                <TextBox x:Name="SqlFullBackupAgeInput" Grid.Row="4" Grid.Column="1" Width="110" HorizontalAlignment="Left" />
                                             </Grid>
                                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                                 <Button Content="Save Settings"
@@ -457,7 +454,7 @@
                                                            Foreground="{DynamicResource OtherColor}"
                                                            FontSize="11"
                                                            FontWeight="SemiBold" />
-                                                <TextBlock Text="Requires an online ECS7 database, FULL or BULK_LOGGED recovery, a recent full backup, and the configured logical log file. The backup file is ECS7_Log.trn on the SQL Server host."
+                                                <TextBlock Text="Requires an online ECS7 database, FULL or BULK_LOGGED recovery, and the configured logical log file. The transaction-log backup is ECS7_Log.trn on the SQL Server host; it is not a full database backup."
                                                            Foreground="{DynamicResource TextSecondary}"
                                                            TextWrapping="Wrap"
                                                            Margin="0,8,0,0" />

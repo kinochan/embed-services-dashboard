@@ -247,32 +247,6 @@ public sealed class SqlDashboardService
                     "ECS7 uses SIMPLE recovery; SQL Server cannot take the requested transaction-log backup.");
             }
 
-            int? fullBackupAgeMinutes;
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandTimeout = 15;
-                command.CommandText = """
-                    SELECT DATEDIFF(MINUTE, MAX(backup_finish_date), GETDATE())
-                    FROM msdb.dbo.backupset
-                    WHERE database_name = @databaseName AND type = 'D';
-                    """;
-                command.Parameters.Add("@databaseName", SqlDbType.NVarChar, 128).Value = "ECS7";
-                var value = command.ExecuteScalar();
-                fullBackupAgeMinutes = value is null or DBNull ? null : Convert.ToInt32(value, CultureInfo.InvariantCulture);
-            }
-
-            if (fullBackupAgeMinutes is null)
-            {
-                throw new InvalidOperationException("No successful full backup of ECS7 is recorded in msdb.");
-            }
-
-            if (fullBackupAgeMinutes > settings.FullBackupMaxAgeMinutes)
-            {
-                throw new InvalidOperationException(
-                    $"The last full backup is {fullBackupAgeMinutes} minutes old; the configured maximum is " +
-                    $"{settings.FullBackupMaxAgeMinutes} minutes.");
-            }
-
             using (var command = connection.CreateCommand())
             {
                 command.CommandTimeout = 15;
@@ -425,13 +399,6 @@ public sealed class SqlDashboardService
             throw new ArgumentOutOfRangeException(
                 nameof(settings.GrowthMb),
                 "File growth must be from 1 to 10,240 MB.");
-        }
-
-        if (settings.FullBackupMaxAgeMinutes is < 5 or > 1440)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(settings.FullBackupMaxAgeMinutes),
-                "Maximum full backup age must be from 5 to 1,440 minutes.");
         }
 
         var directory = settings.BackupDirectory.Trim();
