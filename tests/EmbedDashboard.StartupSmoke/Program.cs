@@ -1,10 +1,13 @@
 using System.Windows;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using EmbedDashboard;
 using EmbedDashboard.Models;
@@ -18,6 +21,14 @@ internal static class Program
         var application = new App();
         application.InitializeComponent();
         var window = new MainWindow();
+
+        if (args.Contains("--icon-only"))
+        {
+            CheckWindowIcon(window);
+            window.Close();
+            Console.WriteLine("Window icon smoke test passed.");
+            return;
+        }
 
         if (args.Contains("--services-only"))
         {
@@ -81,6 +92,41 @@ internal static class Program
         window.Close();
         Console.WriteLine("Startup, reader filter, device selection, theme and device window smoke test passed.");
     }
+
+    private static void CheckWindowIcon(MainWindow window)
+    {
+        var resource = Application.GetResourceStream(
+            new Uri("pack://application:,,,/EmbedDashboard;component/dashboard.ico"));
+        if (resource is null)
+            throw new InvalidOperationException("Dashboard icon resource is missing.");
+
+        using (resource.Stream)
+        {
+            var decoder = BitmapDecoder.Create(resource.Stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var handle = new WindowInteropHelper(window).EnsureHandle();
+            var icon = SendMessage(handle, 0x007F, new IntPtr(1), IntPtr.Zero);
+            if (icon == IntPtr.Zero)
+                throw new InvalidOperationException("Dashboard window did not set its native large icon.");
+
+            var actual = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var expected = decoder.Frames.FirstOrDefault(frame => frame.PixelWidth == actual.PixelWidth && frame.PixelHeight == actual.PixelHeight)
+                ?? throw new InvalidOperationException("Dashboard icon has no matching frame for the native window icon.");
+            if (!GetPixels(actual).SequenceEqual(GetPixels(expected)))
+                throw new InvalidOperationException("Native window icon does not match the dashboard icon.");
+        }
+    }
+
+    private static byte[] GetPixels(BitmapSource source)
+    {
+        var bitmap = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        var stride = bitmap.PixelWidth * 4;
+        var pixels = new byte[stride * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, stride, 0);
+        return pixels;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
 
     private static void CheckAccessPointUnifiRange(MainWindow main)
     {

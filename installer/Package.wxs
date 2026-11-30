@@ -26,9 +26,11 @@
           <Component Id="DashboardExecutable">
             <File Id="DashboardExe" Source="$(var.PublishDir)\EmbedDashboard.exe" KeyPath="yes">
               <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder"
-                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Icon="DashboardIcon.exe" Advertise="yes" />
               <Shortcut Id="DesktopShortcut" Directory="DesktopFolder"
-                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Icon="DashboardIcon.exe" Advertise="yes" />
             </File>
           </Component>
           <Component Id="InstallLocation">
