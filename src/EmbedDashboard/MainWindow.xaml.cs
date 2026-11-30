@@ -2066,6 +2066,7 @@ public partial class MainWindow : Window
         SqlLogicalLogNameInput.Text = settings.LogicalLogName;
         SqlShrinkTargetInput.Text = settings.ShrinkTargetMb.ToString(CultureInfo.InvariantCulture);
         SqlGrowthInput.Text = settings.GrowthMb.ToString(CultureInfo.InvariantCulture);
+        SqlMaxSizeInput.Text = settings.MaxSizeMb.ToString(CultureInfo.InvariantCulture);
         SqlBackupDirectoryInput.Text = settings.BackupDirectory;
         UpdateSqlMaintenancePlan(settings);
     }
@@ -2110,8 +2111,15 @@ public partial class MainWindow : Window
             return false;
         }
 
+        if (!int.TryParse(SqlMaxSizeInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var maxSize))
+        {
+            error = "Maximum log file size must be a whole number from 1 to 2,097,152 MB.";
+            return false;
+        }
+
         settings.ShrinkTargetMb = shrinkTarget;
         settings.GrowthMb = growth;
+        settings.MaxSizeMb = maxSize;
         try
         {
             SqlDashboardService.ValidateMaintenanceSettings(settings);
@@ -2130,7 +2138,7 @@ public partial class MainWindow : Window
         var backupPath = settings.BackupDirectory.TrimEnd('\\') + @"\ECS7_Log.trn";
         SqlMaintenancePlan.Text =
             $"Backs up ECS7 to {backupPath}, shrinks {settings.LogicalLogName} to {settings.ShrinkTargetMb:N0} MB, " +
-            $"then verifies {settings.GrowthMb:N0} MB growth and a 10,240 MB maximum.";
+            $"then verifies {settings.GrowthMb:N0} MB growth and a {settings.MaxSizeMb:N0} MB maximum.";
     }
 
     private async Task RunSqlMaintenanceAsync()
@@ -2171,8 +2179,9 @@ public partial class MainWindow : Window
             $"Back up and shrink ECS7 log file '{settings.LogicalLogName}' on {_sqlSettings.Server}?\n\n" +
             $"Backup: {backupPath}\n" +
             $"Shrink target: {settings.ShrinkTargetMb:N0} MB\n" +
-            $"Growth: {settings.GrowthMb:N0} MB; maximum: 10,240 MB\n\n" +
+            $"Growth: {settings.GrowthMb:N0} MB; maximum: {settings.MaxSizeMb:N0} MB\n\n" +
             "This is a transaction-log backup, not a full database backup. Ensure your database backups are recoverable. " +
+            "A low maximum can cause the transaction log to fill. " +
             "The backup directory is on the SQL Server host, and its SQL Server service account must be able to write there. " +
             "If ECS7_Log.trn already exists, another backup set will be appended. This operation modifies the database. Continue?",
             "Confirm ECS7 log maintenance",

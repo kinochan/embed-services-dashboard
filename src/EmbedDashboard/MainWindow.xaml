@@ -122,6 +122,15 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="CPU / Memory / I/O" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding ResourceUsage}"
+                                                   ToolTip="{Binding ResourceUsageTooltip}"
+                                                   VerticalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Monitor" Width="Auto">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -393,7 +402,7 @@
                                                        Foreground="{DynamicResource Accent}"
                                                        FontSize="11"
                                                        FontWeight="SemiBold" />
-                                            <TextBlock Text="Configure the log backup, shrink target, and file growth. Values are saved per Windows user."
+                                            <TextBlock Text="Configure the log backup, shrink target, file growth, and maximum size. Values are saved per Windows user."
                                                        Foreground="{DynamicResource TextSecondary}"
                                                        TextWrapping="Wrap"
                                                        Margin="0,4,0,14" />
@@ -407,6 +416,7 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Grid.Row="0" Text="Logical log file name" VerticalAlignment="Center" Margin="0,0,10,10" />
                                                 <TextBox x:Name="SqlLogicalLogNameInput" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" />
@@ -414,8 +424,10 @@
                                                 <TextBox x:Name="SqlShrinkTargetInput" Grid.Row="1" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
                                                 <TextBlock Grid.Row="2" Text="File growth increment (MB)" VerticalAlignment="Center" Margin="0,0,10,10" />
                                                 <TextBox x:Name="SqlGrowthInput" Grid.Row="2" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
-                                                <TextBlock Grid.Row="3" Text="Backup directory on SQL host" VerticalAlignment="Center" Margin="0,0,10,10" />
-                                                <TextBox x:Name="SqlBackupDirectoryInput" Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="3" Text="Maximum log file size (MB)" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlMaxSizeInput" Grid.Row="3" Grid.Column="1" Width="110" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                                                <TextBlock Grid.Row="4" Text="Backup directory on SQL host" VerticalAlignment="Center" Margin="0,0,10,10" />
+                                                <TextBox x:Name="SqlBackupDirectoryInput" Grid.Row="4" Grid.Column="1" Margin="0,0,0,10" />
                                             </Grid>
                                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                                 <Button Content="Save Settings"
@@ -458,7 +470,7 @@
                                                            Foreground="{DynamicResource TextSecondary}"
                                                            TextWrapping="Wrap"
                                                            Margin="0,8,0,0" />
-                                                <TextBlock Text="A confirmation is required before changes. The log backup is retained; shrink is best-effort and may not reach the target."
+                                                <TextBlock Text="Shrink is best-effort (up to three attempts). A maximum below the current log size may be rejected; a low maximum can cause the log to fill."
                                                            Foreground="{DynamicResource TextSecondary}"
                                                            TextWrapping="Wrap"
                                                            Margin="0,8,0,0" />

@@ -12,6 +12,7 @@ public sealed class ServiceRow(ServiceDefinition definition) : INotifyPropertyCh
     private bool _isBusy;
     private bool _isMonitoring = true;
     private bool _hasStatus;
+    private ServiceResourceMetrics? _metrics;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -24,6 +25,17 @@ public sealed class ServiceRow(ServiceDefinition definition) : INotifyPropertyCh
     public bool HasStatus => _hasStatus;
     public bool MonitoringRequested => _isMonitoring;
     public int MonitoringVersion { get; private set; }
+    public string ResourceUsage => _metrics is null
+        ? "CPU --  MEM --  I/O R/W --"
+        : $"CPU {FormatMetric(_metrics.CpuPercent, "N1", "%")}  " +
+          $"MEM {FormatMetric(_metrics.MemoryMb, "N1", " MB")}  " +
+          $"I/O R/W {FormatMetric(_metrics.ReadMbPerSecond, "N2", "")}/" +
+          $"{FormatMetric(_metrics.WriteMbPerSecond, "N2", "")} MB/s";
+    public string ResourceUsageTooltip =>
+        "Process-level metrics: CPU is a share of total system capacity; memory is working set. " +
+        "I/O includes file, network and device transfers. Services sharing a process show the same values." +
+        (_metrics?.ProcessId is uint processId ? $"\nProcess ID: {processId}" : "") +
+        (_metrics?.Note is { Length: > 0 } note ? $"\n{note}" : _metrics is null ? "\nMetrics unavailable." : "");
 
     public bool IsMonitoring
     {
@@ -36,6 +48,7 @@ public sealed class ServiceRow(ServiceDefinition definition) : INotifyPropertyCh
                 OnPropertyChanged(nameof(IsMonitoring));
                 Status = _hasStatus && !IsInstalled ? "Not installed" : value ? "Checking" : "Monitoring off";
                 Error = null;
+                SetMetrics(null);
             }
         }
     }
@@ -103,7 +116,20 @@ public sealed class ServiceRow(ServiceDefinition definition) : INotifyPropertyCh
             Status = "Monitoring off";
             Error = null;
         }
+
+        SetMetrics(IsMonitoring && snapshot.Status == "Running" ? snapshot.Metrics : null);
     }
+
+    private void SetMetrics(ServiceResourceMetrics? metrics)
+    {
+        if (SetField(ref _metrics, metrics, nameof(ResourceUsage)))
+        {
+            OnPropertyChanged(nameof(ResourceUsageTooltip));
+        }
+    }
+
+    private static string FormatMetric(double? value, string format, string suffix) =>
+        value is double number ? number.ToString(format) + suffix : "--";
 
     private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {

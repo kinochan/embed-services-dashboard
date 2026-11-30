@@ -260,7 +260,7 @@
           "buildTransitive/net8.0/_._": {}
         }
       },
-      "EmbedDashboard/2.27.1": {
+      "EmbedDashboard/2.28.0": {
         "type": "project",
         "framework": ".NETCoreApp,Version=v11.0",
         "dependencies": {
@@ -589,7 +589,7 @@
         "useSharedDesignerContext.txt"
       ]
     },
-    "EmbedDashboard/2.27.1": {
+    "EmbedDashboard/2.28.0": {
       "type": "project",
       "path": "../../src/EmbedDashboard/EmbedDashboard.csproj",
       "msbuildProject": "../../src/EmbedDashboard/EmbedDashboard.csproj"
@@ -597,7 +597,7 @@
   },
   "projectFileDependencyGroups": {
     "net11.0-windows": [
-      "EmbedDashboard >= 2.27.1"
+      "EmbedDashboard >= 2.28.0"
     ]
   },
   "packageFolders": {

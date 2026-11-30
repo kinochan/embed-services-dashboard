@@ -2,6 +2,8 @@ using System.Windows;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -23,6 +25,22 @@ internal static class Program
         application.InitializeComponent();
         var window = new MainWindow();
 
+        if (args.Length == 2 && args[0] == "--service-resources-live")
+        {
+            var sampler = new ServiceResourceSampler();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { args[1] };
+            var first = sampler.Collect(names)[args[1]];
+            Thread.Sleep(1000);
+            var second = sampler.Collect(names)[args[1]];
+            if (first.ProcessId is null || first.MemoryMb is null ||
+                second.ProcessId != first.ProcessId || second.CpuPercent is null ||
+                second.ReadMbPerSecond is null || second.WriteMbPerSecond is null)
+                throw new InvalidOperationException($"Could not sample service process metrics: {first.Note}; {second.Note}");
+            window.Close();
+            Console.WriteLine("Live service process sampling passed.");
+            return;
+        }
+
         if (args.Contains("--icon-only"))
         {
             CheckWindowIcon(window);
@@ -42,6 +60,7 @@ internal static class Program
         if (args.Contains("--services-only"))
         {
             CheckServiceMonitoring();
+            CheckServiceResourceMetrics();
             window.Close();
             Console.WriteLine("Service monitoring and control smoke test passed.");
             return;
@@ -147,7 +166,8 @@ internal static class Program
             ?? throw new InvalidOperationException("Previous SQL settings could not be read.");
         SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
         if (settings.Maintenance.BackupDirectory != @"E:\SQL\BACKUP" ||
-            settings.Maintenance.LogicalLogName != "ECS7_log")
+            settings.Maintenance.LogicalLogName != "ECS7_log" ||
+            settings.Maintenance.MaxSizeMb != 10240)
             throw new InvalidOperationException("Existing SQL maintenance settings were not retained.");
         if (window.FindName("SqlFullBackupAgeInput") is not null)
             throw new InvalidOperationException("The obsolete full-backup age setting is still displayed.");
@@ -159,6 +179,56 @@ internal static class Program
             throw new InvalidOperationException("Invalid shrink target was accepted.");
         }
         catch (ArgumentOutOfRangeException) { }
+
+        settings.Maintenance.ShrinkTargetMb = 150;
+        foreach (var invalidMax in new[] { 0, 149, 2097153 })
+        {
+            settings.Maintenance.MaxSizeMb = invalidMax;
+            try
+            {
+                SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+                throw new InvalidOperationException($"Invalid maximum size {invalidMax} was accepted.");
+            }
+            catch (ArgumentException) { }
+        }
+
+        foreach (var validMax in new[] { 150, 2097152 })
+        {
+            settings.Maintenance.MaxSizeMb = validMax;
+            SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        }
+
+        settings.Maintenance.MaxSizeMb = 25000;
+        SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        var saved = JsonSerializer.Serialize(settings);
+        var reloaded = JsonSerializer.Deserialize<SqlTabSettings>(saved)
+            ?? throw new InvalidOperationException("SQL settings could not be reloaded.");
+        if (reloaded.Maintenance.MaxSizeMb != 25000)
+            throw new InvalidOperationException("Maximum log size was not retained.");
+
+        ((TextBox)window.FindName("SqlLogicalLogNameInput")).Text = "ECS7_log";
+        ((TextBox)window.FindName("SqlShrinkTargetInput")).Text = "150";
+        ((TextBox)window.FindName("SqlGrowthInput")).Text = "64";
+        ((TextBox)window.FindName("SqlMaxSizeInput")).Text = "25000";
+        ((TextBox)window.FindName("SqlBackupDirectoryInput")).Text = @"E:\SQL\BACKUP";
+        var readSettings = typeof(MainWindow).GetMethod("TryReadSqlMaintenanceSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("SQL maintenance settings reader was not found.");
+        object?[] parameters = { null, null };
+        if (readSettings.Invoke(window, parameters) is not true ||
+            parameters[0] is not SqlMaintenanceSettings input || input.MaxSizeMb != 25000)
+            throw new InvalidOperationException($"Maximum log size was not read from the UI: {parameters[1]}");
+
+        var attempts = 0;
+        var retries = 0;
+        SqlDashboardService.ShrinkLog(() => { attempts++; return 200; }, () => retries++, 150);
+        if (attempts != 3 || retries != 2)
+            throw new InvalidOperationException("Unsuccessful shrinking did not stop after three attempts.");
+
+        attempts = 0;
+        retries = 0;
+        SqlDashboardService.ShrinkLog(() => ++attempts == 2 ? 150 : 200, () => retries++, 150);
+        if (attempts != 2 || retries != 1)
+            throw new InvalidOperationException("Shrinking did not stop when the target was reached.");
     }
 
     private static void CheckAccessPointUnifiRange(MainWindow main)
@@ -198,6 +268,7 @@ internal static class Program
                 store.Load();
                 throw new InvalidOperationException("Invalid monitoring settings were accepted.");
             }
+
             catch (InvalidDataException) { }
             File.Delete(path);
             CheckServiceMonitoringUi(store);
@@ -237,6 +308,41 @@ internal static class Program
         if (monitorOnly.CanRestart)
             throw new InvalidOperationException("Monitor-only services must not allow actions.");
 
+    }
+
+    private static void CheckServiceResourceMetrics()
+    {
+        var first = new ProcessSample(0, "created", 0, 16 * 1_048_576, 0, 0);
+        var second = new ProcessSample(10 * Stopwatch.Frequency, "created", 100_000_000, 32 * 1_048_576,
+            20 * 1_048_576, 5 * 1_048_576);
+        var initial = ServiceResourceSampler.Calculate(42, first, null, 4);
+        if (initial.CpuPercent is not null || initial.ReadMbPerSecond is not null || initial.MemoryMb != 16)
+            throw new InvalidOperationException("The first resource sample should only show memory.");
+
+        var metrics = ServiceResourceSampler.Calculate(42, second, first, 4);
+        if (metrics.CpuPercent != 25 || metrics.MemoryMb != 32 ||
+            metrics.ReadMbPerSecond != 2 || metrics.WriteMbPerSecond != 0.5)
+            throw new InvalidOperationException("Service process resource rates were calculated incorrectly.");
+
+        var reused = ServiceResourceSampler.Calculate(42, second with { CreationDate = "new" }, first, 4);
+        if (reused.CpuPercent is not null || reused.ReadMbPerSecond is not null)
+            throw new InvalidOperationException("A reused process ID must establish a new baseline.");
+
+        var reset = ServiceResourceSampler.Calculate(42, first with { Timestamp = 20 * Stopwatch.Frequency }, second, 4);
+        if (reset.CpuPercent is not null || reset.WriteMbPerSecond is not null)
+            throw new InvalidOperationException("Decreasing process counters must not produce rates.");
+
+        var row = new ServiceRow(new ServiceDefinition("example", "Example", "Test"));
+        row.Update(new ServiceSnapshot("example", "Running", true, Metrics: metrics));
+        if (!row.ResourceUsage.Contains("25.0") && !row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Running service metrics were not displayed.");
+        row.IsMonitoring = false;
+        if (row.ResourceUsage.Contains("25.0") || row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Paused monitoring retained stale service metrics.");
+        row.IsMonitoring = true;
+        row.Update(new ServiceSnapshot("example", "Stopped", true, Metrics: metrics));
+        if (row.ResourceUsage.Contains("25.0") || row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Stopped services must not display stale process metrics.");
     }
 
     private static void CheckServiceMonitoringUi(ServiceMonitoringSettingsStore store)
