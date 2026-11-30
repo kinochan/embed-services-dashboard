@@ -136,7 +136,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
                         <WrapPanel>
@@ -147,6 +146,7 @@
                             <TextBox x:Name="DeviceIntervalInput" Width="55" Margin="0,0,5,0" />
                             <TextBlock Text="seconds" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Button Content="Apply" Padding="12,6" Margin="0,0,8,0" Click="ApplyDeviceInterval_Click" />
+                            <Button Content="Discover..." Padding="12,6" Margin="0,0,8,0" Click="DiscoverDevices_Click" />
                             <Button x:Name="CheckDevicesButton" Content="Check Now" Padding="12,6" Click="CheckDevices_Click" />
                         </WrapPanel>
                     </Border>
@@ -154,7 +154,31 @@
                     <DataGrid x:Name="DevicesGrid" Grid.Row="2" ItemsSource="{Binding DeviceRows}" AutoGenerateColumns="False"
                               IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                               Background="{DynamicResource PanelBackground}" Foreground="{DynamicResource TextPrimary}"
-                              RowBackground="{DynamicResource PanelSurface}" AlternatingRowBackground="{DynamicResource PanelAlternating}" BorderThickness="0">
+                              RowBackground="{DynamicResource PanelSurface}" AlternatingRowBackground="{DynamicResource PanelAlternating}" BorderThickness="0"
+                              PreviewMouseLeftButtonDown="DevicesGrid_PreviewMouseLeftButtonDown"
+                              RowDetailsVisibilityMode="VisibleWhenSelected">
+                        <DataGrid.RowDetailsTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource Accent}"
+                                        BorderThickness="3,0,0,0" Padding="12,8" Margin="0,0,0,4">
+                                    <StackPanel>
+                                        <WrapPanel>
+                                            <Button Content="Connect (RDP)" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="ConnectDevice_Click" />
+                                            <Button Content="Ping" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="PingDevice_Click" />
+                                            <Button Content="Services" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="DeviceServices_Click" />
+                                            <Button Content="Admin Tasks..." Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="DeviceAdmin_Click" />
+                                            <Button Content="Snapshot" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="DeviceSnapshot_Click" />
+                                            <Button Content="Software..." Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="DeviceSoftware_Click" />
+                                            <Button Content="Remove" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="RemoveDevice_Click" />
+                                        </WrapPanel>
+                                        <TextBlock Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0">
+                                            <Run Text="{Binding Name}" /><Run Text="  ·  IP " /><Run Text="{Binding CurrentIp}" />
+                                            <Run Text="  ·  last known " /><Run Text="{Binding LastKnownIp}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </DataGrid.RowDetailsTemplate>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Device" Binding="{Binding Name}" Width="1.5*" />
                             <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="1.2*" />
@@ -164,12 +188,6 @@
                             <DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="2*" />
                         </DataGrid.Columns>
                     </DataGrid>
-                    <WrapPanel Grid.Row="3" Margin="0,10,0,0">
-                        <Button x:Name="ConnectDeviceButton" Content="Connect (RDP)" Padding="12,6" Margin="0,0,8,0" Click="ConnectDevice_Click" />
-                        <Button Content="Services" Padding="12,6" Margin="0,0,8,0" Click="DeviceServices_Click" />
-                        <Button Content="Continuous Ping" Padding="12,6" Margin="0,0,8,0" Click="PingDevice_Click" />
-                        <Button Content="Remove Device" Padding="12,6" Click="RemoveDevice_Click" />
-                    </WrapPanel>
                 </Grid>
             </TabItem>
 

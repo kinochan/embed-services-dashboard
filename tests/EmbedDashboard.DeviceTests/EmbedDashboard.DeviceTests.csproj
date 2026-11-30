@@ -9,5 +9,7 @@
     <Compile Include="../../src/EmbedDashboard/Models/DeviceSettings.cs" Link="DeviceSettings.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/DeviceSettingsStore.cs" Link="DeviceSettingsStore.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/DeviceMonitorService.cs" Link="DeviceMonitorService.cs" />
+    <Compile Include="../../src/EmbedDashboard/Services/DeviceDiscoveryService.cs" Link="DeviceDiscoveryService.cs" />
+    <Compile Include="../../src/EmbedDashboard/Services/StationSnapshotService.cs" Link="StationSnapshotService.cs" />
   </ItemGroup>
 </Project>

@@ -2,6 +2,10 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using EmbedDashboard.Models;
 using EmbedDashboard.Services;
@@ -17,6 +21,7 @@ public partial class MainWindow
     private DeviceSettings _deviceSettings = new();
     private bool _deviceSettingsFailed;
     private bool _deviceCheckBusy;
+    private bool _deviceConnectBusy;
 
     public ObservableCollection<DeviceRow> DeviceRows { get; } = [];
 
@@ -172,7 +177,7 @@ public partial class MainWindow
 
     private void PingDevice_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesGrid.SelectedItem is not DeviceRow device)
+        if (DeviceFromSender(sender) is not { } device)
         {
             DeviceStatusText.Text = "Select a device first.";
             return;
@@ -183,7 +188,7 @@ public partial class MainWindow
 
     private void DeviceServices_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesGrid.SelectedItem is not DeviceRow device)
+        if (DeviceFromSender(sender) is not { } device)
         {
             DeviceStatusText.Text = "Select a device first.";
             return;
@@ -191,9 +196,93 @@ public partial class MainWindow
         new RemoteServicesWindow(device.Name, device.Target) { Owner = this }.Show();
     }
 
+    private void DeviceSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeviceFromSender(sender) is not { } device) { DeviceStatusText.Text = "Select a device first."; return; }
+        if (_deviceSettingsFailed) { DeviceStatusText.Text = "Device settings must load before snapshots."; return; }
+        new StationSnapshotWindow(device.Name, device.Target, _deviceSettings, SaveDevices, RecordStationSnapshot) { Owner = this }.ShowDialog();
+    }
+
+    private void RecordStationSnapshot(StationSnapshotResult snapshot)
+    {
+        var entry = new HistoryEntry(DateTime.Now, $"Station snapshot: {snapshot.Host}", "Devices", "", "Saved",
+            $"{snapshot.StationType}, {snapshot.Findings.Count(f => f.Severity == "Error")} error(s), " +
+            $"{snapshot.Findings.Count(f => f.Severity == "Warning")} warning(s)");
+        HistoryEntries.Insert(0, entry);
+        UpdateHistoryCount();
+        _historyStore.Append(entry);
+    }
+
+    private void DeviceAdmin_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeviceFromSender(sender) is not { } device) { DeviceStatusText.Text = "Select a device first."; return; }
+        new RemoteAdminWindow(device.Name, device.Target) { Owner = this }.Show();
+    }
+
+    private void DeviceSoftware_Click(object sender, RoutedEventArgs e)
+    {
+        if (DeviceFromSender(sender) is not { } device) { DeviceStatusText.Text = "Select a device first."; return; }
+        if (_deviceSettingsFailed) { DeviceStatusText.Text = "Device settings must load before software management."; return; }
+        new StationSoftwareWindow(device.Target, _deviceSettings.Software, SaveDevices) { Owner = this }.ShowDialog();
+    }
+
+    private void DiscoverDevices_Click(object sender, RoutedEventArgs e)
+    {
+        if (_deviceSettingsFailed) { DeviceStatusText.Text = "Device settings must load before discovery."; return; }
+        new DeviceDiscoveryWindow(SqlServerInput.Text.Trim(), _deviceSettings.AutoAddDiscovered,
+            IsKnownDiscovery, AddDiscoveredDevices, IgnoreDiscoveredDevices, SaveDiscoveryAutoAdd) { Owner = this }.ShowDialog();
+    }
+
+    private static IEnumerable<string> DiscoveryKeys(DiscoveryRow row)
+    {
+        yield return row.Ip;
+        if (row.HostName.Length == 0) yield break;
+        yield return row.HostName;
+        yield return row.HostName.Split('.')[0];
+    }
+
+    private bool IsKnownDiscovery(DiscoveryRow row) =>
+        DiscoveryKeys(row).Any(key => _deviceSettings.IgnoredHosts.Contains(key, StringComparer.OrdinalIgnoreCase) ||
+            DeviceRows.Any(device => string.Equals(device.Name, key, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(device.Name.Split('.')[0], key, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(device.CurrentIp, key, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(device.LastKnownIp, key, StringComparison.OrdinalIgnoreCase)));
+
+    private void AddDiscoveredDevices(IReadOnlyList<DiscoveryRow> rows)
+    {
+        var added = new List<DeviceRow>();
+        foreach (var item in rows)
+        {
+            if (IsKnownDiscovery(item)) continue;
+            var name = DeviceMonitorService.IsValidName(item.HostName) ? item.HostName : item.Ip;
+            var row = new DeviceRow(name, item.Ip, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            DeviceRows.Add(row);
+            added.Add(row);
+        }
+        try { SaveDevices(); }
+        catch { foreach (var row in added) DeviceRows.Remove(row); throw; }
+    }
+
+    private void IgnoreDiscoveredDevices(IReadOnlyList<DiscoveryRow> rows)
+    {
+        var previous = _deviceSettings.IgnoredHosts.ToList();
+        _deviceSettings.IgnoredHosts = previous.Concat(rows.SelectMany(DiscoveryKeys)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        try { SaveDevices(); }
+        catch { _deviceSettings.IgnoredHosts = previous; throw; }
+    }
+
+    private void SaveDiscoveryAutoAdd(bool enabled)
+    {
+        var previous = _deviceSettings.AutoAddDiscovered;
+        _deviceSettings.AutoAddDiscovered = enabled;
+        try { SaveDevices(); }
+        catch { _deviceSettings.AutoAddDiscovered = previous; throw; }
+    }
+
     private async void ConnectDevice_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesGrid.SelectedItem is not DeviceRow device)
+        if (_deviceConnectBusy) return;
+        if (DeviceFromSender(sender) is not { } device)
         {
             DeviceStatusText.Text = "Select a device first.";
             return;
@@ -203,7 +292,7 @@ public partial class MainWindow
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
 
         var target = device.Target;
-        ConnectDeviceButton.IsEnabled = false;
+        _deviceConnectBusy = true;
         DeviceStatusText.Text = $"Checking interactive sessions on {device.Name}...";
         try
         {
@@ -239,12 +328,12 @@ public partial class MainWindow
         {
             DeviceStatusText.Text = $"Remote Desktop failed: {exception.Message}";
         }
-        finally { ConnectDeviceButton.IsEnabled = true; }
+        finally { _deviceConnectBusy = false; }
     }
 
     private void RemoveDevice_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesGrid.SelectedItem is not DeviceRow device)
+        if (DeviceFromSender(sender) is not { } device)
         {
             DeviceStatusText.Text = "Select a device first.";
             return;
@@ -258,6 +347,27 @@ public partial class MainWindow
         {
             DeviceRows.Insert(index, device);
             DeviceStatusText.Text = $"Could not remove device: {exception.Message}";
+        }
+    }
+
+    private DeviceRow? DeviceFromSender(object sender) =>
+        sender is Button { Tag: DeviceRow row } ? row : DevicesGrid.SelectedItem as DeviceRow;
+
+    private void DevicesGrid_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null)
+        {
+            if (element is DataGridDetailsPresenter) return;
+            if (element is DataGridRow { IsSelected: true })
+            {
+                DevicesGrid.SelectedItem = null;
+                e.Handled = true;
+                return;
+            }
+            if (element is DataGridRow) return;
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
     }
 }

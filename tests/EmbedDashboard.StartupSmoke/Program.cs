@@ -28,8 +28,19 @@ internal static class Program
 
         var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
         remoteServices.Close();
+        var credentials = new DeviceCredentialWindow("127.0.0.1", "Test");
+        credentials.Close();
+        var admin = new RemoteAdminWindow("Test", "127.0.0.1");
+        admin.Close();
+        var settings = new DeviceSettings();
+        var discovery = new DeviceDiscoveryWindow("localhost", false, _ => false, _ => { }, _ => { }, _ => { });
+        discovery.Close();
+        var snapshot = new StationSnapshotWindow("Test", "127.0.0.1", settings, () => { }, _ => { });
+        snapshot.Close();
+        var software = new StationSoftwareWindow("127.0.0.1", settings.Software, () => { });
+        software.Close();
         window.Close();
-        Console.WriteLine("Startup, reader filter and remote services window smoke test passed.");
+        Console.WriteLine("Startup, reader filter and device window smoke test passed.");
     }
 
     private static void AssertCount(TextBlock count, string expected)

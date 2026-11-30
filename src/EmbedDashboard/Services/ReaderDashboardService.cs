@@ -7,6 +7,28 @@ namespace EmbedDashboard.Services;
 
 public sealed class ReaderDashboardService
 {
+    public IReadOnlySet<string> ReadDiscoveryIps(string server)
+    {
+        var snapshot = Read(server);
+        var ips = snapshot.Readers.Select(reader => reader.IpAddress)
+            .Where(PingMonitorService.IsCanonicalIpv4).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        using var connection = CreateConnection(server, snapshot.Database);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandTimeout = 30;
+        command.CommandText = "SELECT IP_Address FROM dbo.Cash_Infinity_Settings;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(0))
+            {
+                var ip = Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture)?.Trim() ?? "";
+                if (PingMonitorService.IsCanonicalIpv4(ip)) ips.Add(ip);
+            }
+        }
+        return ips;
+    }
+
     public ReaderDatabaseSnapshot Read(string server, string knownDatabase = "")
     {
         using var master = CreateConnection(server, "master");

@@ -1,4 +1,6 @@
 using EmbedDashboard.Services;
+using System.IO.Compression;
+using System.Net;
 
 static void Require(bool condition, string message)
 {
@@ -13,6 +15,16 @@ Require(DeviceMonitorService.Status(new("pc", "", true, false, ""), "10.0.0.1") 
 Require(DeviceMonitorService.Status(new("pc", "10.0.0.1", true, false, ""), "") == "Online (no RDP)", "Ping-only status.");
 Require(DeviceMonitorService.Status(new("pc", "10.0.0.1", false, true, ""), "") == "Online", "RDP-only status.");
 Require(DeviceMonitorService.Status(new("pc", "10.0.0.1", false, false, ""), "") == "Offline", "Offline status.");
+
+var plan = DeviceDiscoveryService.Plan([
+    (IPAddress.Parse("10.0.0.1"), 16), (IPAddress.Parse("10.0.0.2"), 24),
+    (IPAddress.Parse("10.0.1.1"), 24), (IPAddress.Parse("10.0.2.1"), 24),
+    (IPAddress.Parse("10.0.3.1"), 24), (IPAddress.Parse("10.0.4.1"), 24)
+]);
+Require(plan.Addresses.Count == 1020 && plan.Truncated && !plan.Addresses.Contains("10.0.0.1") &&
+        !plan.Addresses.Contains("10.0.0.2") && !plan.Addresses.Contains("10.0.0.255") &&
+        plan.Addresses.Distinct().Count() == plan.Addresses.Count && plan.Networks.Count == 5,
+    "Discovery network planning or 1,020-address limit failed.");
 
 var directory = Path.Combine(Path.GetTempPath(), $"embed-device-tests-{Guid.NewGuid():N}");
 Directory.CreateDirectory(directory);
@@ -32,6 +44,65 @@ try
     File.WriteAllText(current, """{"DeviceSeconds":10,"Devices":[]}""");
     try { store.Load(); throw new Exception("Invalid interval accepted."); }
     catch (InvalidDataException) { }
+
+    var root = Path.Combine(directory, "ecs");
+    var pos = Path.Combine(root, "POS", "Logs");
+    var prizes = Path.Combine(root, "POS", "RedPro", "Logs");
+    var shared = Path.Combine(root, "Logs");
+    var output = Path.Combine(directory, "snapshots");
+    Directory.CreateDirectory(pos);
+    Directory.CreateDirectory(prizes);
+    Directory.CreateDirectory(shared);
+    var paths = new[]
+    {
+        Path.Combine(pos, "SALES_2026-11-29.0.log"),
+        Path.Combine(prizes, "PRIZES_REDPRO1_2026-11-29.0.log"),
+        Path.Combine(prizes, "RedPro - Error Log - 2026-11-29.log"),
+        Path.Combine(shared, "Kiosk1 Log.log")
+    };
+    File.WriteAllText(paths[0], "2026-11-29 12:00:00 ERROR | Bad Request\n");
+    File.WriteAllText(paths[1], "All good\n");
+    File.WriteAllText(paths[2], "ECS Debug Message:\n====\nScanner failure\n");
+    File.WriteAllText(paths[3], "Kiosk should not be included\n");
+    var rulesPath = Path.Combine(directory, "rules.json");
+    var snapshot = new StationSnapshotService().Run("REDPOS1", root, 1, rulesPath, output);
+    Require(snapshot.StationType == "RedPOS" && snapshot.Findings.Any(finding => finding.Finding.Contains("Bad Request")) &&
+            snapshot.Findings.Any(finding => finding.Finding.Contains("Scanner failure")), "Snapshot findings or station detection failed.");
+    using (var archive = ZipFile.OpenRead(snapshot.Zip))
+    {
+        var names = archive.Entries.Select(entry => entry.FullName).ToArray();
+        Require(names.Contains("00_Findings.txt") && names.Any(name => name.Contains("RedPro - Error Log")) &&
+                !names.Any(name => name.StartsWith("Logs/Kiosk/")), "Snapshot archive contains incorrect files.");
+    }
+    Require(StationSnapshotService.Family("RedPro - Error Log - 2026-11-29.log") ==
+            StationSnapshotService.Family("RedPro - Error Log - 2026-11-28.log"), "Log family grouping failed.");
+    var old = Path.Combine(output, "Station_REDPOS1_20200101_010101.zip");
+    var unrelated = Path.Combine(output, "Station_REDPOS10_20200101_010101.zip");
+    var unrecognized = Path.Combine(output, "Station_manual.zip");
+    File.WriteAllText(old, "");
+    File.WriteAllText(unrelated, "");
+    File.WriteAllText(unrecognized, "");
+    File.SetLastWriteTime(old, DateTime.Now.AddDays(-20));
+    var warnings = StationSnapshotService.PruneSnapshots(output, snapshot.Zip, 1, 0);
+    Require(warnings.Count == 0 && !File.Exists(old) && File.Exists(snapshot.Zip) &&
+            File.Exists(unrelated) && File.Exists(unrecognized), "Snapshot per-host retention failed.");
+    File.Delete(unrelated);
+    File.Delete(unrecognized);
+    File.WriteAllText(old, "");
+    File.SetLastWriteTime(old, DateTime.Now.AddDays(-20));
+    warnings = StationSnapshotService.PruneSnapshots(output, snapshot.Zip, 100, 14);
+    Require(warnings.Count == 0 && !File.Exists(old) && File.Exists(snapshot.Zip),
+        "Snapshot age retention failed.");
+    File.Delete(snapshot.Zip);
+    File.Delete(rulesPath);
+    foreach (var path in paths) File.Delete(path);
+    Directory.Delete(pos);
+    Directory.Delete(prizes);
+    Directory.Delete(Path.Combine(root, "POS", "RedPro"));
+    Directory.Delete(Path.Combine(root, "POS"));
+    Directory.Delete(shared);
+    Directory.Delete(root);
+    Directory.Delete(output);
 }
 finally
 {
