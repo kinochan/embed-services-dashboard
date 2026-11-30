@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "fuECYNyy0Go=",
+  "dgSpecHash": "2eTnFRO/GQ8=",
   "success": true,
   "projectFilePath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
   "expectedPackageFiles": [
@@ -9,15 +9,10 @@
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.extensions.abstractions\\8.0.0\\microsoft.data.sqlclient.extensions.abstractions.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.internal.logging\\8.0.0\\microsoft.data.sqlclient.internal.logging.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.sni.runtime\\8.0.0\\microsoft.data.sqlclient.sni.runtime.8.0.0.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.caching.abstractions\\10.0.15\\microsoft.extensions.caching.abstractions.10.0.15.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.caching.memory\\10.0.15\\microsoft.extensions.caching.memory.10.0.15.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.dependencyinjection.abstractions\\10.0.15\\microsoft.extensions.dependencyinjection.abstractions.10.0.15.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.logging.abstractions\\10.0.15\\microsoft.extensions.logging.abstractions.10.0.15.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.options\\10.0.15\\microsoft.extensions.options.10.0.15.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.primitives\\10.0.15\\microsoft.extensions.primitives.10.0.15.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.sqlserver.server\\1.0.0\\microsoft.sqlserver.server.1.0.0.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\system.management\\10.0.0\\system.management.10.0.0.nupkg.sha512",
-    "C:\\Users\\mikea\\.nuget\\packages\\system.serviceprocess.servicecontroller\\10.0.0\\system.serviceprocess.servicecontroller.10.0.0.nupkg.sha512",
+    "C:\\Users\\mikea\\.nuget\\packages\\system.management\\11.0.0\\system.management.11.0.0.nupkg.sha512",
+    "C:\\Users\\mikea\\.nuget\\packages\\system.serviceprocess.servicecontroller\\11.0.0\\system.serviceprocess.servicecontroller.11.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\system.threading.ratelimiting\\10.0.15\\system.threading.ratelimiting.10.0.15.nupkg.sha512"
   ],
   "logs": []

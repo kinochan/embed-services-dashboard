@@ -27,7 +27,8 @@ using var client = new HttpClient(new FakeHandler(request =>
     throw new Exception($"Unexpected request {path}");
 }));
 
-var result = await service.GetAccessPointsAsync(client, baseUri, site);
+var result = await service.GetAccessPointsAsync(client, baseUri, site,
+    PingMonitorService.GetIpv4Range("10.0.0.1", "10.0.0.3").ToHashSet());
 Require(result.Devices.Count == 1, "Only access points should be returned.");
 var device = result.Devices[0];
 Require(device.Radio24.Contains("Ch 6") && device.Radio5.Contains("Ch 36"), "Radio bands were not parsed.");
@@ -36,6 +37,36 @@ Require(device.Networks.Contains("Guests (2.4/5 GHz; VLAN N/A)") &&
         !device.Networks.Contains("Scoped"), "Partial VLAN and scoped SSID handling failed.");
 Require(device.Uptime == "N/A" && result.Warnings.Count == 2, "Optional failures must be reported.");
 Require(calls.Any(path => path.Contains("offset=1")), "Pagination did not fetch the next page.");
+
+var rangeCalls = new List<string>();
+using var rangeClient = new HttpClient(new FakeHandler(request =>
+{
+    var path = request.RequestUri!.PathAndQuery;
+    rangeCalls.Add(path);
+    if (path.Contains("/devices?"))
+        return Ok("""
+        {"totalCount":5,"data":[
+          {"features":["accessPoint"],"id":"44444444-4444-4444-4444-444444444441","ipAddress":"10.0.0.253","name":"Before","model":"U6","state":"ONLINE"},
+          {"features":["accessPoint"],"id":"44444444-4444-4444-4444-444444444442","ipAddress":"10.0.0.254","name":"Start","model":"U6","state":"ONLINE"},
+          {"features":["accessPoint"],"id":"44444444-4444-4444-4444-444444444443","ipAddress":"10.0.1.0","name":"Middle","model":"U6","state":"ONLINE"},
+          {"features":["accessPoint"],"id":"44444444-4444-4444-4444-444444444444","ipAddress":"10.0.1.1","name":"End","model":"U6","state":"ONLINE"},
+          {"features":["accessPoint"],"id":"44444444-4444-4444-4444-444444444445","ipAddress":"10.0.1.2","name":"After","model":"U6","state":"ONLINE"}
+        ]}
+        """);
+    if (path.Contains("/wifi/broadcasts?") || path.Contains("/networks?"))
+        return Ok("""{"totalCount":0,"data":[]}""");
+    if (path.Contains("/devices/"))
+        return Ok("{}");
+    throw new Exception($"Unexpected request {path}");
+}));
+var rangeResult = await service.GetAccessPointsAsync(rangeClient, baseUri, site,
+    PingMonitorService.GetIpv4Range("10.0.0.254", "10.0.1.1").ToHashSet());
+Require(rangeResult.Devices.Select(item => item.Ip).SequenceEqual(
+        new[] { "10.0.0.254", "10.0.1.0", "10.0.1.1" }),
+    "UniFi must include both range endpoints and exclude addresses outside the saved range.");
+Require(!rangeCalls.Any(path => path.Contains("444444444441") || path.Contains("444444444445")) &&
+        rangeCalls.Count(path => path.Contains("/devices/")) == 6,
+    "UniFi must not request details or statistics for out-of-range APs.");
 
 using var broadcast = JsonDocument.Parse("""
 [
@@ -61,7 +92,8 @@ using var invalidClient = new HttpClient(new FakeHandler(_ =>
     Ok("""{"totalCount":1,"data":[]}""")));
 try
 {
-    await service.GetAccessPointsAsync(invalidClient, baseUri, site);
+    await service.GetAccessPointsAsync(invalidClient, baseUri, site,
+        PingMonitorService.GetIpv4Range("10.0.0.1", "10.0.0.3").ToHashSet());
     throw new Exception("Inconsistent pagination was accepted.");
 }
 catch (InvalidOperationException exception) when (exception.Message.Contains("inconsistent paginated"))

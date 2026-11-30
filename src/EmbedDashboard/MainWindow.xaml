@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="EMBED Services Dashboard"
-        Width="1200"
+        Icon="/dashboard.ico"
+        Width="1400"
         Height="1000"
         MinWidth="760"
         MinHeight="480"
@@ -18,6 +19,12 @@
 
         <DockPanel Grid.Row="0" Margin="0,0,0,14">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="SupportSnapshotButton"
+                        Content="Snapshot"
+                        ToolTip="Create a support snapshot ZIP using the saved snapshot retention settings"
+                        Padding="12,8"
+                        Margin="0,0,10,0"
+                        Click="SupportSnapshot_Click" />
                 <TextBlock Text="Theme"
                            VerticalAlignment="Center"
                            Margin="0,0,8,0"
@@ -36,9 +43,10 @@
                         Click="Refresh_Click" />
             </StackPanel>
             <StackPanel>
-                <TextBlock Text="EMBED Services Dashboard"
+                <TextBlock Text="{Binding DashboardTitle}"
                            FontSize="24"
-                           FontWeight="SemiBold" />
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap" />
                 <TextBlock Text="Service, SQL, reader, access point, and system health"
                            Margin="0,4,0,0"
                            Foreground="{DynamicResource TextSecondary}" />
@@ -114,14 +122,33 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Monitor" Width="Auto">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsMonitoring, Mode=OneWay}"
+                                                  Tag="{Binding}"
+                                                  IsEnabled="{Binding CanToggleMonitoring}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  ToolTip="Enable or pause monitoring for this service"
+                                                  Click="Monitoring_Click" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Action" Width="Auto">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Button Content="Restart"
-                                                Tag="{Binding}"
-                                                IsEnabled="{Binding CanRestart}"
-                                                Padding="10,4"
-                                                Click="Restart_Click" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Start" Tag="{Binding}"
+                                                    IsEnabled="{Binding CanRestart}" Padding="8,4"
+                                                    Click="Start_Click" />
+                                            <Button Content="Stop" Tag="{Binding}"
+                                                    IsEnabled="{Binding CanRestart}" Padding="8,4"
+                                                    Margin="4,0,0,0" Click="Stop_Click" />
+                                            <Button Content="Restart" Tag="{Binding}"
+                                                    IsEnabled="{Binding CanRestart}" Padding="8,4"
+                                                    Margin="4,0,0,0" Click="Restart_Click" />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -787,7 +814,6 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                     <DataGridTextColumn Header="Last comms" Binding="{Binding LastComms}" Width="130" />
-                                    <DataGridTextColumn Header="UniFi match" Binding="{Binding UnifiStatus}" Width="125" />
                                     <DataGridTextColumn Header="UniFi AP" Binding="{Binding UnifiAp}" Width="135" />
                                     <DataGridTextColumn Header="UniFi MAC" Binding="{Binding UnifiMac}" Width="135" />
                                     <DataGridTextColumn Header="AP uptime" Binding="{Binding UnifiApUptime}" Width="120" />
@@ -822,7 +848,7 @@
                                                 Click="OpenUnifi_Click" />
                                         <Button x:Name="AccessPointsUnifiButton"
                                                 Content="Check UniFi"
-                                                ToolTip="Uses the UniFi connection and API key configured in the Readers view."
+                                                ToolTip="Checks APs in the saved range using the UniFi connection configured in Readers."
                                                 Padding="12,6"
                                                 Margin="5,0,0,0"
                                                 Click="CheckAccessPointsUnifi_Click" />

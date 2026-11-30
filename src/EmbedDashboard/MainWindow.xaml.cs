@@ -18,6 +18,7 @@ namespace EmbedDashboard;
 public partial class MainWindow : Window
 {
     private readonly WindowsServiceManager _serviceManager = new();
+    private readonly ServiceMonitoringSettingsStore _serviceMonitoringStore;
     private readonly WindowsEventLogReader _eventLogReader = new();
     private readonly SqlDashboardService _sqlDashboardService = new();
     private readonly SqlTabSettingsStore _sqlSettingsStore = new();
@@ -36,6 +37,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _systemThemeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _accessPointTimer = new();
     private readonly Dictionary<string, string> _previousStatuses = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _disabledServiceMonitoring = new(StringComparer.OrdinalIgnoreCase);
+    private string? _serviceMonitoringLoadError;
     private ICollectionView? _serviceView;
     private ICollectionView? _eventView;
     private ICollectionView? _readerView;
@@ -71,8 +74,13 @@ public partial class MainWindow : Window
     public ObservableCollection<SqlBackupRow> SqlBackupRows { get; } = [];
     public ObservableCollection<SqlFileInfo> SqlFiles { get; } = [];
 
-    public MainWindow()
+    public MainWindow() : this(new ServiceMonitoringSettingsStore())
     {
+    }
+
+    public MainWindow(ServiceMonitoringSettingsStore serviceMonitoringStore)
+    {
+        _serviceMonitoringStore = serviceMonitoringStore;
         InitializeComponent();
         DataContext = this;
         _serviceView = CollectionViewSource.GetDefaultView(Services);
@@ -85,6 +93,19 @@ public partial class MainWindow : Window
         _eventView.Filter = IsEventVisible;
         _readerView.Filter = IsReaderVisible;
         UpdateReaderVisibleCount();
+        try
+        {
+            _disabledServiceMonitoring = _serviceMonitoringStore.Load();
+            foreach (var row in Services)
+            {
+                row.IsMonitoring = !_disabledServiceMonitoring.Contains(row.Name);
+            }
+        }
+        catch (Exception exception)
+        {
+            _serviceMonitoringLoadError = exception.Message;
+        }
+
         try
         {
             _sqlSettings = _sqlSettingsStore.Load();
@@ -159,6 +180,13 @@ public partial class MainWindow : Window
         _accessPointTimer.Tick += async (_, _) => await PingKnownAccessPointsAsync();
         Loaded += async (_, _) =>
         {
+            if (_serviceMonitoringLoadError is not null)
+            {
+                MessageBox.Show(this,
+                    $"Could not load service monitoring settings. All services are being monitored; monitoring changes are disabled until the settings can be loaded.\n\n{_serviceMonitoringLoadError}",
+                    "Service monitoring settings", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+
             try
             {
                 foreach (var entry in _historyStore.Load())
@@ -177,8 +205,15 @@ public partial class MainWindow : Window
             _systemThemeTimer.Start();
             StartDeviceMonitoring();
         };
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            if (_supportSnapshotBusy)
+            {
+                e.Cancel = true;
+                StatusText.Text = "Wait for the support snapshot to finish before closing.";
+                return;
+            }
+
             _refreshTimer.Stop();
             _systemThemeTimer.Stop();
             _accessPointTimer.Stop();
@@ -198,11 +233,74 @@ public partial class MainWindow : Window
     private async void RestartAll_Click(object sender, RoutedEventArgs e) =>
         await RunBulkActionAsync(ServiceAction.Restart);
 
+    private async void Start_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ServiceRow row })
+        {
+            await RunServiceActionAsync(row, ServiceAction.Start);
+        }
+    }
+
+    private async void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ServiceRow row })
+        {
+            await RunServiceActionAsync(row, ServiceAction.Stop);
+        }
+    }
+
     private async void Restart_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ServiceRow row })
         {
             await RunServiceActionAsync(row, ServiceAction.Restart);
+        }
+    }
+
+    private async void Monitoring_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: ServiceRow row } checkBox)
+        {
+            return;
+        }
+
+        var enabled = checkBox.IsChecked == true;
+        if (_serviceMonitoringLoadError is not null)
+        {
+            checkBox.SetCurrentValue(CheckBox.IsCheckedProperty, row.IsMonitoring);
+            StatusText.Text = $"Cannot change monitoring settings: {_serviceMonitoringLoadError}";
+            return;
+        }
+
+        var disabledNames = new HashSet<string>(_disabledServiceMonitoring, StringComparer.OrdinalIgnoreCase);
+        if (enabled)
+        {
+            disabledNames.Remove(row.Name);
+        }
+        else
+        {
+            disabledNames.Add(row.Name);
+        }
+
+        try
+        {
+            _serviceMonitoringStore.Save(disabledNames);
+        }
+        catch (Exception exception)
+        {
+            checkBox.SetCurrentValue(CheckBox.IsCheckedProperty, row.IsMonitoring);
+            StatusText.Text = $"Could not save service monitoring settings: {exception.Message}";
+            return;
+        }
+
+        _disabledServiceMonitoring = disabledNames;
+        row.IsMonitoring = enabled;
+        _previousStatuses.Remove(row.Name);
+        UpdateSummary();
+        StatusText.Text = $"{row.DisplayName}: monitoring {(enabled ? "enabled" : "off")}.";
+        if (enabled && !_isWorking)
+        {
+            await RefreshServicesAsync();
         }
     }
 
@@ -841,6 +939,27 @@ public partial class MainWindow : Window
     {
         if (_accessPointUnifiBusy)
             return;
+
+        var rangeStart = _readerNetworkSettings.RangeStart;
+        var rangeEnd = _readerNetworkSettings.RangeEnd;
+        if (AccessPointRangeStart.Text.Trim() != rangeStart || AccessPointRangeEnd.Text.Trim() != rangeEnd)
+        {
+            AccessPointsUnifiStatusText.Text = "Save the access point range before checking UniFi.";
+            return;
+        }
+
+        HashSet<string> addresses;
+        try
+        {
+            addresses = PingMonitorService.GetIpv4Range(rangeStart, rangeEnd)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException exception)
+        {
+            AccessPointsUnifiStatusText.Text = exception.Message;
+            return;
+        }
+
         if (!TryGetUnifiConnection(out var connection, out var error))
         {
             AccessPointsUnifiStatusText.Text = error;
@@ -860,15 +979,17 @@ public partial class MainWindow : Window
         {
             var result = await _unifiNetworkClient.GetAccessPointsAsync(
                 connection.Origin, connection.ApiKey, connection.Site, connection.Fingerprint,
-                connection.SkipCertificateValidation);
+                connection.SkipCertificateValidation, addresses);
             if (originText != UnifiOriginInput.Text || siteText != UnifiSiteInput.Text ||
                 fingerprintText != UnifiFingerprintInput.Text ||
                 skipVerification != SkipUnifiCertificateValidation.IsChecked ||
                 encryptedKey != _readerNetworkSettings.EncryptedApiKey ||
+                rangeStart != _readerNetworkSettings.RangeStart || rangeEnd != _readerNetworkSettings.RangeEnd ||
+                rangeStart != AccessPointRangeStart.Text.Trim() || rangeEnd != AccessPointRangeEnd.Text.Trim() ||
                 !originalRows.SequenceEqual(AccessPointRows))
             {
                 AccessPointsUnifiStatusText.Text =
-                    "UniFi settings or the AP list changed during the check. Results were discarded; check again.";
+                    "UniFi settings, the AP range, or the AP list changed during the check. Results were discarded; check again.";
                 return;
             }
 
@@ -878,7 +999,7 @@ public partial class MainWindow : Window
             foreach (var row in AccessPointRows)
             {
                 row.Unifi = null;
-                row.UnifiMatch = "Not in UniFi";
+                row.UnifiMatch = addresses.Contains(row.Ip) ? "Not in UniFi" : "Outside range";
             }
 
             var added = false;
@@ -925,7 +1046,7 @@ public partial class MainWindow : Window
             var warnings = notes.Count > 0 ? $" Warnings: {string.Join("; ", notes)}" : "";
             AccessPointsUnifiStatusText.Text =
                 $"UniFi checked at {DateTime.Now:HH:mm:ss}; site {result.SiteId}. " +
-                $"{result.Devices.Count} AP(s). Matches use IP and are not identity verification.{tls}{warnings}";
+                $"{result.Devices.Count} AP(s) in the saved range. Matches use IP and are not identity verification.{tls}{warnings}";
         }
         catch (Exception exception)
         {
@@ -1672,17 +1793,23 @@ public partial class MainWindow : Window
 
         try
         {
-            var snapshots = await Task.Run(_serviceManager.GetStatuses);
+            var monitoredNames = Services.Where(row => row.MonitoringRequested)
+                .Select(row => row.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var monitoringVersions = Services.ToDictionary(row => row.Name, row => row.MonitoringVersion,
+                StringComparer.OrdinalIgnoreCase);
+            var snapshots = await Task.Run(() => _serviceManager.GetStatuses(monitoredNames));
             var rowsByName = Services.ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
 
             foreach (var snapshot in snapshots)
             {
-                if (!rowsByName.TryGetValue(snapshot.Name, out var row))
+                if (!rowsByName.TryGetValue(snapshot.Name, out var row) ||
+                    monitoringVersions[snapshot.Name] != row.MonitoringVersion)
                 {
                     continue;
                 }
 
-                if (_previousStatuses.TryGetValue(snapshot.Name, out var previousStatus) &&
+                if (row.IsMonitoring &&
+                    _previousStatuses.TryGetValue(snapshot.Name, out var previousStatus) &&
                     !string.Equals(previousStatus, snapshot.Status, StringComparison.Ordinal))
                 {
                     var error = RecordHistoryEntry(
@@ -1693,12 +1820,19 @@ public partial class MainWindow : Window
                     historyError ??= error;
                 }
 
-                _previousStatuses[snapshot.Name] = snapshot.Status;
                 row.Update(snapshot);
+                if (row.IsMonitoring)
+                {
+                    _previousStatuses[snapshot.Name] = snapshot.Status;
+                }
+                else
+                {
+                    _previousStatuses.Remove(snapshot.Name);
+                }
             }
 
             _lastScan = DateTime.Now;
-            UpdateSummary(snapshots);
+            UpdateSummary();
             StatusText.Text = historyError is null
                 ? $"Services refreshed at {_lastScan.Value:T}."
                 : $"Services refreshed, but history could not be saved: {historyError}";
@@ -2427,12 +2561,12 @@ public partial class MainWindow : Window
     private void UpdateHistoryCount() =>
         HistoryCount.Text = HistoryEntries.Count.ToString();
 
-    private void UpdateSummary(IReadOnlyList<ServiceSnapshot> snapshots)
+    private void UpdateSummary()
     {
-        var byName = snapshots.ToDictionary(snapshot => snapshot.Name, StringComparer.OrdinalIgnoreCase);
-        var running = snapshots.Count(snapshot => snapshot.Status == "Running");
-        var stopped = snapshots.Count(snapshot => snapshot.Status == "Stopped");
-        var other = snapshots.Count - running - stopped;
+        var monitored = Services.Where(row => row.IsMonitoring).ToArray();
+        var running = monitored.Count(row => row.Status == "Running");
+        var stopped = monitored.Count(row => row.Status == "Stopped");
+        var other = monitored.Length - running - stopped;
 
         RunningCount.Text = running.ToString();
         StoppedCount.Text = stopped.ToString();
@@ -2440,12 +2574,10 @@ public partial class MainWindow : Window
         LastScanText.Text = _lastScan?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—";
 
         GroupSummaries.Clear();
-        foreach (var group in ServiceCatalog.All.GroupBy(definition => definition.Group).OrderBy(group => group.Key))
+        foreach (var group in monitored.GroupBy(row => row.Group).OrderBy(group => group.Key))
         {
-            var definitions = group.ToArray();
-            var groupRunning = definitions.Count(definition =>
-                byName.TryGetValue(definition.Name, out var snapshot) && snapshot.Status == "Running");
-            GroupSummaries.Add(new GroupHealthSummary(group.Key, groupRunning, definitions.Length));
+            GroupSummaries.Add(new GroupHealthSummary(
+                group.Key, group.Count(row => row.Status == "Running"), group.Count()));
         }
     }
 

@@ -19,7 +19,7 @@ public sealed class WindowsServiceManager
 {
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
 
-    public IReadOnlyList<ServiceSnapshot> GetStatuses()
+    public IReadOnlyList<ServiceSnapshot> GetStatuses(IReadOnlySet<string> monitoredNames)
     {
         var controllers = ServiceController.GetServices();
 
@@ -30,7 +30,11 @@ public sealed class WindowsServiceManager
                 StringComparer.OrdinalIgnoreCase);
 
             return ServiceCatalog.All
-                .Select(definition => GetStatus(definition, byName))
+                .Select(definition => !byName.ContainsKey(definition.Name)
+                    ? new ServiceSnapshot(definition.Name, "Not installed", false)
+                    : monitoredNames.Contains(definition.Name)
+                        ? GetStatus(definition, byName)
+                        : new ServiceSnapshot(definition.Name, "Monitoring off", true))
                 .ToArray();
         }
         finally

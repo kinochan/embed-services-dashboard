@@ -15,7 +15,7 @@
             <WrapPanel DockPanel.Dock="Right">
                 <TextBlock Text="Logs to pull:" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox x:Name="LogCount" Width="45" Text="5" Margin="0,0,8,0" />
-                <TextBlock Text="Keep per station:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Text="Keep per station / support:" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox x:Name="KeepCount" Width="45" Margin="0,0,8,0" />
                 <TextBlock Text="Max days (0 = unlimited):" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox x:Name="MaxAge" Width="45" Margin="0,0,8,0" />
