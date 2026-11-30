@@ -34,6 +34,7 @@ internal static class Program
 
         CheckDeviceRowDetails(window);
         CheckAccessPointDetailsColors(window);
+        CheckServerLogs(window);
 
         var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
         remoteServices.Close();
@@ -50,6 +51,38 @@ internal static class Program
         software.Close();
         window.Close();
         Console.WriteLine("Startup, reader filter, device selection, theme and device window smoke test passed.");
+    }
+
+    private static void CheckServerLogs(MainWindow main)
+    {
+        var tabs = (TabControl)main.FindName("LogProgramTabs");
+        var list = (ListBox)main.FindName("LogFiles");
+        if (tabs.Items.Count != 11 || !((TabItem)tabs.Items[4]).Header.ToString()!.StartsWith("KIOSK Service"))
+            throw new InvalidOperationException("Server log program tabs were not initialized.");
+        tabs.SelectedIndex = 4;
+        if (list.Items.Count != 0) throw new InvalidOperationException("Unexpected files before scanning.");
+        ((ComboBox)main.FindName("LogSeverity")).SelectedIndex = 1;
+        ((ComboBox)main.FindName("LogTime")).SelectedIndex = 1;
+        tabs.SelectedIndex = 0;
+        var fixture = new ListBox { ItemContainerStyle = list.ItemContainerStyle };
+        fixture.Items.Add("selected.log");
+        var host = new Window { Content = fixture, Width = 400, Height = 200, ShowInTaskbar = false };
+        var initialTheme = (DashboardTheme)((ComboBox)main.FindName("ThemeSelector")).SelectedIndex;
+        try
+        {
+            host.Show();
+            fixture.SelectedIndex = 0;
+            foreach (var theme in new[] { DashboardTheme.Dark, DashboardTheme.Light })
+            {
+                ThemeManager.Apply(Application.Current, theme);
+                PumpLayout(host);
+                var item = (ListBoxItem)fixture.ItemContainerGenerator.ContainerFromIndex(0);
+                AssertBrush(item.Foreground, "TextPrimary", "Selected log file text");
+                var border = Descendants(item).OfType<Border>().First();
+                AssertBrush(border.Background, "SelectedBackground", "Selected log file background");
+            }
+        }
+        finally { host.Close(); ThemeManager.Apply(Application.Current, initialTheme); }
     }
 
     private static void CheckAccessPointDetailsColors(MainWindow main)

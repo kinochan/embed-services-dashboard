@@ -152,6 +152,7 @@ public partial class MainWindow : Window
         ThemeSelector.SelectedIndex = (int)_themeMode;
         ApplyTheme();
         InitializeDevices();
+        InitializeServerLogs();
         _isInitialized = true;
         _refreshTimer.Tick += async (_, _) => await RefreshServicesAsync();
         _systemThemeTimer.Tick += (_, _) => RefreshSystemTheme();
@@ -268,6 +269,10 @@ public partial class MainWindow : Window
         if (selectedTab.Tag as string == "Readers" && !_readersLoaded)
         {
             await RefreshReadersAsync();
+        }
+        else if (selectedTab.Tag as string == "ServerLogs" && !_logsLoaded && !_logsBusy)
+        {
+            await ScanServerLogsAsync();
         }
         else if (selectedTab.Tag as string == "Events" && !_eventsLoaded)
         {

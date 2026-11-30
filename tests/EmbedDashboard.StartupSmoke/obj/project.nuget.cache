@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "l6M//kMR6TI=",
+  "dgSpecHash": "G6WfHmY42Pk=",
   "success": true,
   "projectFilePath": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.StartupSmoke/EmbedDashboard.StartupSmoke.csproj",
   "expectedPackageFiles": [
@@ -16,8 +16,10 @@
     "/Users/kinochan/.nuget/packages/microsoft.extensions.options/10.0.15/microsoft.extensions.options.10.0.15.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/microsoft.extensions.primitives/10.0.15/microsoft.extensions.primitives.10.0.15.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/microsoft.sqlserver.server/1.0.0/microsoft.sqlserver.server.1.0.0.nupkg.sha512",
+    "/Users/kinochan/.nuget/packages/system.codedom/10.0.0/system.codedom.10.0.0.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/system.configuration.configurationmanager/10.0.15/system.configuration.configurationmanager.10.0.15.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/system.diagnostics.eventlog/10.0.15/system.diagnostics.eventlog.10.0.15.nupkg.sha512",
+    "/Users/kinochan/.nuget/packages/system.management/10.0.0/system.management.10.0.0.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/system.security.cryptography.pkcs/10.0.15/system.security.cryptography.pkcs.10.0.15.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/system.security.cryptography.protecteddata/10.0.15/system.security.cryptography.protecteddata.10.0.15.nupkg.sha512",
     "/Users/kinochan/.nuget/packages/system.serviceprocess.servicecontroller/10.0.0/system.serviceprocess.servicecontroller.10.0.0.nupkg.sha512",
