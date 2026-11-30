@@ -1,25 +1,27 @@
 {
   "format": 1,
   "restore": {
-    "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/EmbedDashboard.DeviceTests.csproj": {}
+    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\EmbedDashboard.DeviceTests.csproj": {}
   },
   "projects": {
-    "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/EmbedDashboard.DeviceTests.csproj": {
+    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\EmbedDashboard.DeviceTests.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/EmbedDashboard.DeviceTests.csproj",
+        "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\EmbedDashboard.DeviceTests.csproj",
         "projectName": "EmbedDashboard.DeviceTests",
-        "projectPath": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/EmbedDashboard.DeviceTests.csproj",
-        "packagesPath": "/Users/kinochan/.nuget/packages/",
-        "outputPath": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/",
+        "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\EmbedDashboard.DeviceTests.csproj",
+        "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
+        "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
-          "/Users/kinochan/.nuget/NuGet/NuGet.Config"
+          "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
         "originalTargetFrameworks": [
           "net10.0"
         ],
         "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
           "https://api.nuget.org/v3/index.json": {}
         },
         "frameworks": {
@@ -39,7 +41,7 @@
           "auditLevel": "low",
           "auditMode": "all"
         },
-        "SdkAnalysisLevel": "10.0.400"
+        "SdkAnalysisLevel": "11.0.100"
       },
       "frameworks": {
         "net10.0": {
@@ -61,7 +63,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "/usr/local/share/dotnet/sdk/10.0.402/PortableRuntimeIdentifierGraph.json",
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
           "packagesToPrune": {
             "Microsoft.CSharp": "(,4.7.32767]",
             "Microsoft.VisualBasic": "(,10.4.32767]",
