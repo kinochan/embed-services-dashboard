@@ -662,9 +662,10 @@
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <Expander Grid.Row="4"
+                            <Expander x:Name="AccessPointDetails" Grid.Row="4"
                                       Header="Selected access point — UniFi details"
                                       IsExpanded="True"
+                                      Foreground="{DynamicResource TextPrimary}"
                                       Margin="0,8,0,0">
                                 <Border Background="{DynamicResource ControlBackground}"
                                         BorderBrush="{DynamicResource ControlBorder}"

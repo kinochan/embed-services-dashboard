@@ -33,6 +33,7 @@ internal static class Program
         AssertCount(count, "0 shown of 2");
 
         CheckDeviceRowDetails(window);
+        CheckAccessPointDetailsColors(window);
 
         var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
         remoteServices.Close();
@@ -48,7 +49,40 @@ internal static class Program
         var software = new StationSoftwareWindow("127.0.0.1", settings.Software, () => { });
         software.Close();
         window.Close();
-        Console.WriteLine("Startup, reader filter, device selection and device window smoke test passed.");
+        Console.WriteLine("Startup, reader filter, device selection, theme and device window smoke test passed.");
+    }
+
+    private static void CheckAccessPointDetailsColors(MainWindow main)
+    {
+        var expander = (Expander)main.FindName("AccessPointDetails");
+        var parent = (Grid)expander.Parent;
+        var index = parent.Children.IndexOf(expander);
+        var initialTheme = (DashboardTheme)((ComboBox)main.FindName("ThemeSelector")).SelectedIndex;
+        parent.Children.Remove(expander);
+        var host = new Window { Content = expander, Width = 800, Height = 300, ShowInTaskbar = false };
+        try
+        {
+            host.Show();
+            foreach (var theme in new[] { DashboardTheme.Dark, DashboardTheme.Light })
+            {
+                ThemeManager.Apply(Application.Current, theme);
+                PumpLayout(host);
+                AssertBrush(expander.Foreground, "TextPrimary", "AP details foreground");
+                var header = Descendants(expander).OfType<ToggleButton>().First();
+                AssertBrush(header.Foreground, "TextPrimary", "AP details header");
+                var label = Descendants(expander).OfType<TextBlock>().First(item => item.Text == "Firmware: ");
+                AssertBrush(label.Foreground, "TextPrimary", "AP details label");
+                var value = Descendants(expander).OfType<TextBlock>().First(item => item.Text == "N/A");
+                AssertBrush(value.Foreground, "TextPrimary", "AP details value");
+            }
+        }
+        finally
+        {
+            host.Content = null;
+            host.Close();
+            parent.Children.Insert(index, expander);
+            ThemeManager.Apply(Application.Current, initialTheme);
+        }
     }
 
     private static void CheckDeviceRowDetails(MainWindow main)
