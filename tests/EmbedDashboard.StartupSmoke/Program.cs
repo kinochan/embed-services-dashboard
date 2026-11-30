@@ -1,10 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using EmbedDashboard;
 using EmbedDashboard.Models;
+using EmbedDashboard.Services;
 
 internal static class Program
 {
@@ -52,6 +54,7 @@ internal static class Program
     private static void CheckDeviceRowDetails(MainWindow main)
     {
         var source = (DataGrid)main.FindName("DevicesGrid");
+        var initialTheme = (DashboardTheme)((ComboBox)main.FindName("ThemeSelector")).SelectedIndex;
         var first = new DeviceRow("SMOKE-ONE", "10.0.0.1", "");
         var second = new DeviceRow("SMOKE-TWO", "10.0.0.2", "");
         var grid = new DataGrid
@@ -62,13 +65,40 @@ internal static class Program
             AutoGenerateColumns = true,
             IsReadOnly = true
         };
-        var host = new Window { Content = grid, Width = 800, Height = 400, ShowInTaskbar = false };
+        var combo = new ComboBox();
+        combo.Items.Add(new ComboBoxItem { Content = "Dark" });
+        combo.Items.Add(new ComboBoxItem { Content = "Light" });
+        combo.SelectedIndex = 0;
+        var focusButton = new Button { Content = "Other control" };
+        var panel = new DockPanel();
+        DockPanel.SetDock(combo, Dock.Top);
+        DockPanel.SetDock(focusButton, Dock.Top);
+        panel.Children.Add(combo);
+        panel.Children.Add(focusButton);
+        panel.Children.Add(grid);
+        var host = new Window { Content = panel, Width = 800, Height = 400, ShowInTaskbar = false };
         try
         {
             host.Show();
             grid.SelectedItem = first;
             PumpLayout(host);
             AssertDetails(grid, first);
+            foreach (var theme in new[] { DashboardTheme.Dark, DashboardTheme.Light })
+            {
+                ThemeManager.Apply(Application.Current, theme);
+                PumpLayout(host);
+                var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(first);
+                var cell = Descendants(row).OfType<DataGridCell>().First(item => item.IsSelected);
+                cell.Focus();
+                PumpLayout(host);
+                AssertSelectionColors(cell);
+                focusButton.Focus();
+                PumpLayout(host);
+                AssertSelectionColors(cell);
+                var toggle = Descendants(combo).OfType<ToggleButton>().First();
+                var selectedText = Descendants(toggle).OfType<TextBlock>().First(item => item.Text == "Dark");
+                AssertBrush(selectedText.Foreground, "TextPrimary", "Selected combo box text");
+            }
             first.CurrentIp = "10.0.0.9";
             PumpLayout(host);
             AssertDetails(grid, first);
@@ -76,7 +106,20 @@ internal static class Program
             PumpLayout(host);
             AssertDetails(grid, second);
         }
-        finally { host.Close(); }
+        finally { host.Close(); ThemeManager.Apply(Application.Current, initialTheme); }
+    }
+
+    private static void AssertSelectionColors(DataGridCell cell)
+    {
+        AssertBrush(cell.Background, "SelectedBackground", "Selected cell background");
+        AssertBrush(cell.Foreground, "TextPrimary", "Selected cell text");
+    }
+
+    private static void AssertBrush(Brush actual, string key, string description)
+    {
+        if (actual is not SolidColorBrush actualBrush ||
+            Application.Current.Resources[key] is not SolidColorBrush expected || actualBrush.Color != expected.Color)
+            throw new InvalidOperationException($"{description} did not use {key}.");
     }
 
     private static void PumpLayout(Window window)

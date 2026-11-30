@@ -170,6 +170,13 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="6,3" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SelectedBackground}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource SelectedBackground}" />
+                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style TargetType="{x:Type ComboBoxItem}">
@@ -210,6 +217,7 @@
                             <ToggleButton x:Name="DropDownToggle"
                                           Focusable="False"
                                           ClickMode="Press"
+                                          Foreground="{TemplateBinding Foreground}"
                                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="{x:Type ToggleButton}">
