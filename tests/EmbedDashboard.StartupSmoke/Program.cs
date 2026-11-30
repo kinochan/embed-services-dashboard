@@ -1,4 +1,8 @@
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Threading;
 using EmbedDashboard;
 using EmbedDashboard.Models;
 
@@ -26,6 +30,8 @@ internal static class Program
         search.Text = "missing";
         AssertCount(count, "0 shown of 2");
 
+        CheckDeviceRowDetails(window);
+
         var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
         remoteServices.Close();
         var credentials = new DeviceCredentialWindow("127.0.0.1", "Test");
@@ -40,7 +46,69 @@ internal static class Program
         var software = new StationSoftwareWindow("127.0.0.1", settings.Software, () => { });
         software.Close();
         window.Close();
-        Console.WriteLine("Startup, reader filter and device window smoke test passed.");
+        Console.WriteLine("Startup, reader filter, device selection and device window smoke test passed.");
+    }
+
+    private static void CheckDeviceRowDetails(MainWindow main)
+    {
+        var source = (DataGrid)main.FindName("DevicesGrid");
+        var first = new DeviceRow("SMOKE-ONE", "10.0.0.1", "");
+        var second = new DeviceRow("SMOKE-TWO", "10.0.0.2", "");
+        var grid = new DataGrid
+        {
+            ItemsSource = new[] { first, second },
+            RowDetailsTemplate = source.RowDetailsTemplate,
+            RowDetailsVisibilityMode = DataGridRowDetailsVisibilityMode.VisibleWhenSelected,
+            AutoGenerateColumns = true,
+            IsReadOnly = true
+        };
+        var host = new Window { Content = grid, Width = 800, Height = 400, ShowInTaskbar = false };
+        try
+        {
+            host.Show();
+            grid.SelectedItem = first;
+            PumpLayout(host);
+            AssertDetails(grid, first);
+            first.CurrentIp = "10.0.0.9";
+            PumpLayout(host);
+            AssertDetails(grid, first);
+            grid.SelectedItem = second;
+            PumpLayout(host);
+            AssertDetails(grid, second);
+        }
+        finally { host.Close(); }
+    }
+
+    private static void PumpLayout(Window window)
+    {
+        window.UpdateLayout();
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        window.UpdateLayout();
+    }
+
+    private static void AssertDetails(DataGrid grid, DeviceRow expected)
+    {
+        var row = grid.ItemContainerGenerator.ContainerFromItem(expected) as DataGridRow
+            ?? throw new InvalidOperationException("Selected device row was not generated.");
+        var text = Descendants(row).OfType<TextBlock>()
+            .FirstOrDefault(block => block.Inlines.OfType<Run>().Any(run => run.Text == expected.Name))
+            ?? throw new InvalidOperationException("Device row details were not displayed.");
+        var runs = text.Inlines.OfType<Run>().Select(run => run.Text).ToArray();
+        if (!runs.Contains(expected.CurrentIp) || !runs.Contains(expected.LastKnownIp))
+            throw new InvalidOperationException("Device row details did not reflect the selected device.");
+        var buttons = Descendants(row).OfType<Button>().Where(button => ReferenceEquals(button.Tag, expected)).ToArray();
+        if (buttons.Length != 7)
+            throw new InvalidOperationException("Device row actions were not bound to the selected device.");
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
     }
 
     private static void AssertCount(TextBlock count, string expected)

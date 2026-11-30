@@ -172,8 +172,8 @@
                                             <Button Content="Remove" Tag="{Binding}" Padding="12,6" Margin="0,0,6,4" Click="RemoveDevice_Click" />
                                         </WrapPanel>
                                         <TextBlock Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0">
-                                            <Run Text="{Binding Name}" /><Run Text="  ·  IP " /><Run Text="{Binding CurrentIp}" />
-                                            <Run Text="  ·  last known " /><Run Text="{Binding LastKnownIp}" />
+                                            <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  ·  IP " /><Run Text="{Binding CurrentIp, Mode=OneWay}" />
+                                            <Run Text="  ·  last known " /><Run Text="{Binding LastKnownIp, Mode=OneWay}" />
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
