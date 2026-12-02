@@ -1,8 +1,16 @@
 using System.Windows;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Diagnostics;
+using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using EmbedDashboard;
 using EmbedDashboard.Models;
@@ -11,11 +19,68 @@ using EmbedDashboard.Services;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         var application = new App();
         application.InitializeComponent();
         var window = new MainWindow();
+
+        if (args.Length == 2 && args[0] == "--service-resources-live")
+        {
+            var sampler = new ServiceResourceSampler();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { args[1] };
+            var first = sampler.Collect(names)[args[1]];
+            Thread.Sleep(1000);
+            var second = sampler.Collect(names)[args[1]];
+            if (first.ProcessId is null || first.MemoryMb is null ||
+                second.ProcessId != first.ProcessId || second.CpuPercent is null ||
+                second.ReadMbPerSecond is null || second.WriteMbPerSecond is null)
+                throw new InvalidOperationException($"Could not sample service process metrics: {first.Note}; {second.Note}");
+            window.Close();
+            Console.WriteLine("Live service process sampling passed.");
+            return;
+        }
+
+        if (args.Contains("--icon-only"))
+        {
+            CheckWindowIcon(window);
+            window.Close();
+            Console.WriteLine("Window icon smoke test passed.");
+            return;
+        }
+
+        if (args.Contains("--sql-maintenance-only"))
+        {
+            CheckSqlMaintenanceSettings(window);
+            window.Close();
+            Console.WriteLine("SQL maintenance settings smoke test passed.");
+            return;
+        }
+
+        if (args.Contains("--services-only"))
+        {
+            CheckServiceMonitoring();
+            CheckServiceResourceMetrics();
+            window.Close();
+            Console.WriteLine("Service monitoring and control smoke test passed.");
+            return;
+        }
+
+        if (args.Contains("--access-points-only"))
+        {
+            CheckAccessPointUnifiRange(window);
+            window.Close();
+            Console.WriteLine("Access point UniFi range smoke test passed.");
+            return;
+        }
+
+        if (args.Contains("--support-snapshot-only"))
+        {
+            CheckSupportSnapshot(window);
+            window.Close();
+            Console.WriteLine("Support snapshot smoke test passed.");
+            return;
+        }
 
         var count = (TextBlock)window.FindName("ReaderVisibleCount");
         var typeFilter = (ComboBox)window.FindName("ReaderTypeFilter");
@@ -34,7 +99,10 @@ internal static class Program
 
         CheckDeviceRowDetails(window);
         CheckAccessPointDetailsColors(window);
+        CheckAccessPointUnifiRange(window);
         CheckServerLogs(window);
+        CheckServiceMonitoring();
+        CheckSupportSnapshot(window);
 
         var remoteServices = new RemoteServicesWindow("Test", "127.0.0.1");
         remoteServices.Close();
@@ -51,6 +119,363 @@ internal static class Program
         software.Close();
         window.Close();
         Console.WriteLine("Startup, reader filter, device selection, theme and device window smoke test passed.");
+    }
+
+    private static void CheckWindowIcon(MainWindow window)
+    {
+        var resource = Application.GetResourceStream(
+            new Uri("pack://application:,,,/EmbedDashboard;component/dashboard.ico"));
+        if (resource is null)
+            throw new InvalidOperationException("Dashboard icon resource is missing.");
+
+        using (resource.Stream)
+        {
+            var decoder = BitmapDecoder.Create(resource.Stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var handle = new WindowInteropHelper(window).EnsureHandle();
+            var icon = SendMessage(handle, 0x007F, new IntPtr(1), IntPtr.Zero);
+            if (icon == IntPtr.Zero)
+                throw new InvalidOperationException("Dashboard window did not set its native large icon.");
+
+            var actual = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var expected = decoder.Frames.FirstOrDefault(frame => frame.PixelWidth == actual.PixelWidth && frame.PixelHeight == actual.PixelHeight)
+                ?? throw new InvalidOperationException("Dashboard icon has no matching frame for the native window icon.");
+            if (!GetPixels(actual).SequenceEqual(GetPixels(expected)))
+                throw new InvalidOperationException("Native window icon does not match the dashboard icon.");
+        }
+    }
+
+    private static byte[] GetPixels(BitmapSource source)
+    {
+        var bitmap = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        var stride = bitmap.PixelWidth * 4;
+        var pixels = new byte[stride * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, stride, 0);
+        return pixels;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+
+    private static void CheckSqlMaintenanceSettings(MainWindow window)
+    {
+        const string previousSettings = """
+            {"Server":"localhost","Maintenance":{"LogicalLogName":"ECS7_log","ShrinkTargetMb":150,
+            "GrowthMb":64,"BackupDirectory":"E:\\SQL\\BACKUP","FullBackupMaxAgeMinutes":0}}
+            """;
+        var settings = JsonSerializer.Deserialize<SqlTabSettings>(previousSettings)
+            ?? throw new InvalidOperationException("Previous SQL settings could not be read.");
+        SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        if (settings.Maintenance.BackupDirectory != @"E:\SQL\BACKUP" ||
+            settings.Maintenance.LogicalLogName != "ECS7_log" ||
+            settings.Maintenance.MaxSizeMb != 10240)
+            throw new InvalidOperationException("Existing SQL maintenance settings were not retained.");
+        if (window.FindName("SqlFullBackupAgeInput") is not null)
+            throw new InvalidOperationException("The obsolete full-backup age setting is still displayed.");
+
+        settings.Maintenance.ShrinkTargetMb = 0;
+        try
+        {
+            SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+            throw new InvalidOperationException("Invalid shrink target was accepted.");
+        }
+        catch (ArgumentOutOfRangeException) { }
+
+        settings.Maintenance.ShrinkTargetMb = 150;
+        foreach (var invalidMax in new[] { 0, 149, 2097153 })
+        {
+            settings.Maintenance.MaxSizeMb = invalidMax;
+            try
+            {
+                SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+                throw new InvalidOperationException($"Invalid maximum size {invalidMax} was accepted.");
+            }
+            catch (ArgumentException) { }
+        }
+
+        foreach (var validMax in new[] { 150, 2097152 })
+        {
+            settings.Maintenance.MaxSizeMb = validMax;
+            SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        }
+
+        settings.Maintenance.MaxSizeMb = 25000;
+        SqlDashboardService.ValidateMaintenanceSettings(settings.Maintenance);
+        var saved = JsonSerializer.Serialize(settings);
+        var reloaded = JsonSerializer.Deserialize<SqlTabSettings>(saved)
+            ?? throw new InvalidOperationException("SQL settings could not be reloaded.");
+        if (reloaded.Maintenance.MaxSizeMb != 25000)
+            throw new InvalidOperationException("Maximum log size was not retained.");
+
+        ((TextBox)window.FindName("SqlLogicalLogNameInput")).Text = "ECS7_log";
+        ((TextBox)window.FindName("SqlShrinkTargetInput")).Text = "150";
+        ((TextBox)window.FindName("SqlGrowthInput")).Text = "64";
+        ((TextBox)window.FindName("SqlMaxSizeInput")).Text = "25000";
+        ((TextBox)window.FindName("SqlBackupDirectoryInput")).Text = @"E:\SQL\BACKUP";
+        var readSettings = typeof(MainWindow).GetMethod("TryReadSqlMaintenanceSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("SQL maintenance settings reader was not found.");
+        object?[] parameters = { null, null };
+        if (readSettings.Invoke(window, parameters) is not true ||
+            parameters[0] is not SqlMaintenanceSettings input || input.MaxSizeMb != 25000)
+            throw new InvalidOperationException($"Maximum log size was not read from the UI: {parameters[1]}");
+
+        var attempts = 0;
+        var retries = 0;
+        SqlDashboardService.ShrinkLog(() => { attempts++; return 200; }, () => retries++, 150);
+        if (attempts != 3 || retries != 2)
+            throw new InvalidOperationException("Unsuccessful shrinking did not stop after three attempts.");
+
+        attempts = 0;
+        retries = 0;
+        SqlDashboardService.ShrinkLog(() => ++attempts == 2 ? 150 : 200, () => retries++, 150);
+        if (attempts != 2 || retries != 1)
+            throw new InvalidOperationException("Shrinking did not stop when the target was reached.");
+    }
+
+    private static void CheckAccessPointUnifiRange(MainWindow main)
+    {
+        var start = (TextBox)main.FindName("AccessPointRangeStart");
+        var originalStart = start.Text;
+        try
+        {
+            start.Text = originalStart == "192.168.10.1" ? "192.168.10.2" : "192.168.10.1";
+            var before = main.AccessPointRows.ToArray();
+            ((Button)main.FindName("AccessPointsUnifiButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            var status = (TextBlock)main.FindName("AccessPointsUnifiStatusText");
+            if (status.Text != "Save the access point range before checking UniFi." ||
+                !before.SequenceEqual(main.AccessPointRows))
+                throw new InvalidOperationException("UniFi check did not reject an unsaved range change.");
+        }
+        finally { start.Text = originalStart; }
+    }
+
+    private static void CheckServiceMonitoring()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"embed-monitoring-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new ServiceMonitoringSettingsStore(path);
+            if (store.Load().Count != 0)
+                throw new InvalidOperationException("Monitoring should default to enabled.");
+            store.Save(new[] { "ECSGenSvc" });
+            if (!store.Load().Contains("ecsGENsvc"))
+                throw new InvalidOperationException("Disabled monitoring was not saved case-insensitively.");
+            store.Save(Array.Empty<string>());
+            if (store.Load().Count != 0)
+                throw new InvalidOperationException("Re-enabled monitoring was not saved.");
+            File.WriteAllText(path, "null");
+            try
+            {
+                store.Load();
+                throw new InvalidOperationException("Invalid monitoring settings were accepted.");
+            }
+
+            catch (InvalidDataException) { }
+            File.Delete(path);
+            CheckServiceMonitoringUi(store);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+
+        var row = new ServiceRow(new ServiceDefinition("example", "Example", "Test"));
+        row.Update(new ServiceSnapshot("example", "Running", true));
+        row.IsMonitoring = false;
+        var version = row.MonitoringVersion;
+        row.Update(new ServiceSnapshot("example", "Stopped", true));
+        if (row.Status != "Monitoring off" || !row.CanRestart)
+            throw new InvalidOperationException("Paused monitoring should hide status but permit actions.");
+        row.IsMonitoring = true;
+        if (row.Status != "Checking" || row.MonitoringVersion == version)
+            throw new InvalidOperationException("Resuming monitoring did not reset the status.");
+        row.Update(new ServiceSnapshot("example", "Stopped", true));
+        if (row.Status != "Stopped")
+            throw new InvalidOperationException("Resumed monitoring did not accept status.");
+        row.Update(new ServiceSnapshot("example", "Not installed", false));
+        if (row.IsMonitoring || !row.MonitoringRequested || row.CanToggleMonitoring || row.Status != "Not installed")
+            throw new InvalidOperationException("A missing service should automatically stop monitoring.");
+        row.Update(new ServiceSnapshot("example", "Running", true));
+        if (!row.IsMonitoring || !row.CanToggleMonitoring || row.Status != "Running")
+            throw new InvalidOperationException("Monitoring did not resume when the service appeared.");
+        row.IsMonitoring = false;
+        row.Update(new ServiceSnapshot("example", "Not installed", false));
+        row.Update(new ServiceSnapshot("example", "Monitoring off", true));
+        if (row.IsMonitoring || row.MonitoringRequested || row.Status != "Monitoring off")
+            throw new InvalidOperationException("Reinstalled services must retain a manual monitoring opt-out.");
+        var monitorOnly = new ServiceRow(new ServiceDefinition("remote", "Remote", "Test", MonitorOnly: true));
+        monitorOnly.Update(new ServiceSnapshot("remote", "Running", true));
+        monitorOnly.IsMonitoring = false;
+        if (monitorOnly.CanRestart)
+            throw new InvalidOperationException("Monitor-only services must not allow actions.");
+
+    }
+
+    private static void CheckServiceResourceMetrics()
+    {
+        var first = new ProcessSample(0, "created", 0, 16 * 1_048_576, 0, 0);
+        var second = new ProcessSample(10 * Stopwatch.Frequency, "created", 100_000_000, 32 * 1_048_576,
+            20 * 1_048_576, 5 * 1_048_576);
+        var initial = ServiceResourceSampler.Calculate(42, first, null, 4);
+        if (initial.CpuPercent is not null || initial.ReadMbPerSecond is not null || initial.MemoryMb != 16)
+            throw new InvalidOperationException("The first resource sample should only show memory.");
+
+        var metrics = ServiceResourceSampler.Calculate(42, second, first, 4);
+        if (metrics.CpuPercent != 25 || metrics.MemoryMb != 32 ||
+            metrics.ReadMbPerSecond != 2 || metrics.WriteMbPerSecond != 0.5)
+            throw new InvalidOperationException("Service process resource rates were calculated incorrectly.");
+
+        var reused = ServiceResourceSampler.Calculate(42, second with { CreationDate = "new" }, first, 4);
+        if (reused.CpuPercent is not null || reused.ReadMbPerSecond is not null)
+            throw new InvalidOperationException("A reused process ID must establish a new baseline.");
+
+        var reset = ServiceResourceSampler.Calculate(42, first with { Timestamp = 20 * Stopwatch.Frequency }, second, 4);
+        if (reset.CpuPercent is not null || reset.WriteMbPerSecond is not null)
+            throw new InvalidOperationException("Decreasing process counters must not produce rates.");
+
+        var row = new ServiceRow(new ServiceDefinition("example", "Example", "Test"));
+        row.Update(new ServiceSnapshot("example", "Running", true, Metrics: metrics));
+        if (!row.ResourceUsage.Contains("25.0") && !row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Running service metrics were not displayed.");
+        row.IsMonitoring = false;
+        if (row.ResourceUsage.Contains("25.0") || row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Paused monitoring retained stale service metrics.");
+        row.IsMonitoring = true;
+        row.Update(new ServiceSnapshot("example", "Stopped", true, Metrics: metrics));
+        if (row.ResourceUsage.Contains("25.0") || row.ResourceUsage.Contains("25,0"))
+            throw new InvalidOperationException("Stopped services must not display stale process metrics.");
+    }
+
+    private static void CheckServiceMonitoringUi(ServiceMonitoringSettingsStore store)
+    {
+        var main = new MainWindow(store);
+        var row = main.Services.First(service => !service.MonitorOnly);
+        row.Update(new ServiceSnapshot(row.Name, "Running", true));
+        var source = (DataGrid)main.FindName("ServiceGrid");
+        var grid = new DataGrid { ItemsSource = new[] { row }, AutoGenerateColumns = false, IsReadOnly = true };
+        foreach (var column in source.Columns.OfType<DataGridTemplateColumn>())
+            grid.Columns.Add(new DataGridTemplateColumn { Header = column.Header, CellTemplate = column.CellTemplate });
+        var host = new Window { Content = grid, Width = 600, Height = 200, ShowInTaskbar = false };
+        try
+        {
+            host.Show();
+            PumpLayout(host);
+            var visualRow = (DataGridRow)grid.ItemContainerGenerator.ContainerFromItem(row);
+            var buttons = Descendants(visualRow).OfType<Button>().Where(button => ReferenceEquals(button.Tag, row)).ToArray();
+            if (!new[] { "Start", "Stop", "Restart" }.All(label => buttons.Any(button => Equals(button.Content, label) && button.IsEnabled)))
+                throw new InvalidOperationException("Service action buttons were not displayed and enabled.");
+            var monitor = Descendants(visualRow).OfType<CheckBox>().Single(checkBox => ReferenceEquals(checkBox.Tag, row));
+            row.Update(new ServiceSnapshot(row.Name, "Not installed", false));
+            PumpLayout(host);
+            if (monitor.IsChecked != false || monitor.IsEnabled || row.Status != "Not installed")
+                throw new InvalidOperationException("A missing service did not disable its monitoring switch.");
+            row.Update(new ServiceSnapshot(row.Name, "Running", true));
+            PumpLayout(host);
+            if (monitor.IsChecked != true || !monitor.IsEnabled)
+                throw new InvalidOperationException("An installed service did not restore its monitoring switch.");
+            monitor.IsChecked = false;
+            monitor.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            PumpLayout(host);
+            if (monitor.IsChecked != false || row.IsMonitoring || buttons.Any(button => !button.IsEnabled) ||
+                !store.Load().Contains(row.Name) || row.Status != "Monitoring off")
+                throw new InvalidOperationException("Monitoring switch or paused actions are incorrect.");
+            var group = main.GroupSummaries.Single(item => item.Group == row.Group);
+            if (group.Total != main.Services.Count(item => item.Group == row.Group && item.IsMonitoring) ||
+                ((TextBlock)main.FindName("RunningCount")).Text != "0")
+                throw new InvalidOperationException("Paused service was included in health summaries.");
+            var reloaded = new MainWindow(store);
+            try
+            {
+                var savedRow = reloaded.Services.Single(item => item.Name == row.Name);
+                if (savedRow.IsMonitoring || savedRow.Status != "Monitoring off")
+                    throw new InvalidOperationException("Saved monitoring state was not restored.");
+            }
+            finally { reloaded.Close(); }
+        }
+        finally { host.Close(); main.Close(); }
+    }
+
+    private static void CheckSupportSnapshot(MainWindow main)
+    {
+        if (main.DashboardTitle != "EMBED Services Dashboard v2.27.1" ||
+            ((Button)main.FindName("SupportSnapshotButton")).Content.ToString() != "Snapshot")
+            throw new InvalidOperationException("Dashboard version or snapshot button is missing.");
+
+        var directory = Path.Combine(Path.GetTempPath(), $"embed-support-test-{Guid.NewGuid():N}");
+        var root = Path.Combine(directory, "ECS7");
+        var dashboard = Path.Combine(root, "Dashboard");
+        var output = Path.Combine(directory, "snapshots");
+        Directory.CreateDirectory(dashboard);
+        Directory.CreateDirectory(output);
+        var log = Path.Combine(root, "server.log");
+        var excludedLog = Path.Combine(dashboard, "private.log");
+        var old = Path.Combine(output, "Snapshot_TEST_20200101_010101.zip");
+        var unrelated = Path.Combine(output, "Snapshot_manual.zip");
+        string? created = null;
+        string? ageTest = null;
+        try
+        {
+            File.WriteAllLines(log, Enumerable.Range(0, 3002).Select(index => $"line-{index}"));
+            File.WriteAllText(excludedLog, "must not be included");
+            File.WriteAllText(old, "old");
+            File.SetLastWriteTime(old, DateTime.Now.AddDays(-30));
+            File.WriteAllText(unrelated, "keep");
+            var data = new SupportSnapshotData("2.27.1", "127.0.0.1,1", "test",
+                [new SupportServiceRow("Example \"quoted\"", "example", "Core", "Running", "On", "")],
+                [new HistoryEntry(DateTime.Now, "Example", "Core", "Stopped", "Running", "test")],
+                [new SupportDeviceRow("TEST", "Online", "10.0.0.1", "", "", "")]);
+            var collectors = new Dictionary<string, Func<string>>
+            {
+                ["02_Service_Details.txt"] = () => "service details",
+                ["03_System.txt"] = () => "system",
+                ["04_Event_Errors_24h.txt"] = () => "events",
+                ["05_EMBED_SQL_Events_7d.txt"] = () => "events",
+                ["06_SQL.txt"] = () => throw new InvalidOperationException("test SQL unavailable"),
+                ["07_Listening_Ports.txt"] = () => "ports",
+                ["08_EMBED_Versions.txt"] = () => "versions"
+            };
+            var result = new SupportSnapshotService().Create(data, 1, 0, root, output, collectors);
+            created = result.Path;
+            if (!File.Exists(created) || File.Exists(old) || !File.Exists(unrelated))
+                throw new InvalidOperationException("Support snapshot retention removed the wrong files.");
+            using var archive = ZipFile.OpenRead(created);
+            var names = archive.Entries.Select(entry => entry.FullName).ToArray();
+            foreach (var name in new[] { "00_README.txt", "01_Services.csv", "02_Service_Details.txt",
+                         "03_System.txt", "04_Event_Errors_24h.txt", "05_EMBED_SQL_Events_7d.txt",
+                         "06_SQL.txt", "07_Listening_Ports.txt", "08_EMBED_Versions.txt",
+                         "09_History.csv", "10_Devices.csv", "Logs/01_server.log" })
+                if (!names.Contains(name)) throw new InvalidOperationException($"Snapshot section missing: {name}");
+            if (names.Any(name => name.Contains("private.log")))
+                throw new InvalidOperationException("Dashboard data should not be included as an EMBED log.");
+            using var logReader = new StreamReader(archive.GetEntry("Logs/01_server.log")!.Open());
+            var logText = logReader.ReadToEnd();
+            if (logText.Contains("line-0\n") || !logText.Contains("line-2") || !logText.Contains("line-3001"))
+                throw new InvalidOperationException("Snapshot log tail was not limited to 3,000 lines.");
+            using var servicesReader = new StreamReader(archive.GetEntry("01_Services.csv")!.Open());
+            if (!servicesReader.ReadToEnd().Contains("Example \"\"quoted\"\""))
+                throw new InvalidOperationException("Snapshot CSV did not escape service names.");
+            if (!result.Warnings.Any(warning => warning.Contains("test SQL unavailable")) ||
+                !names.Contains("Warnings.txt"))
+                throw new InvalidOperationException("Snapshot collection failures were not included.");
+            File.WriteAllText(old, "old");
+            File.SetLastWriteTime(old, DateTime.Now.AddDays(-30));
+            ageTest = SupportSnapshotService.WriteArchive(output,
+                new Dictionary<string, string> { ["test.txt"] = "test" }, [], 100, 14).Path;
+            if (File.Exists(old) || !File.Exists(created) || !File.Exists(unrelated))
+                throw new InvalidOperationException("Support snapshot age retention removed the wrong files.");
+        }
+        finally
+        {
+            if (created is not null && File.Exists(created)) File.Delete(created);
+            if (ageTest is not null && File.Exists(ageTest)) File.Delete(ageTest);
+            if (File.Exists(old)) File.Delete(old);
+            File.Delete(unrelated);
+            File.Delete(excludedLog);
+            File.Delete(log);
+            Directory.Delete(output);
+            Directory.Delete(dashboard);
+            Directory.Delete(root);
+            Directory.Delete(directory);
+        }
     }
 
     private static void CheckServerLogs(MainWindow main)

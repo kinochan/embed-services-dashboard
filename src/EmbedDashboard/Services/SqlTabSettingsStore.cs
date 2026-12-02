@@ -63,12 +63,6 @@ public sealed class SqlTabSettingsStore
             ReadString(maintenance, "BackupDirectory", value => settings.Maintenance.BackupDirectory = value);
         }
 
-        if (root.TryGetProperty("Shrink", out var shrink) &&
-            shrink.ValueKind == JsonValueKind.Object)
-        {
-            ReadInt(shrink, "FullBackupMin", value => settings.Maintenance.FullBackupMaxAgeMinutes = value);
-        }
-
         return settings;
     }
 

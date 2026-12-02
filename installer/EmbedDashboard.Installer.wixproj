@@ -1,0 +1,15 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <!-- ProgramFilesFolder requires 32-bit MSI components, even for an x64 application. -->
+    <InstallerPlatform>x86</InstallerPlatform>
+    <OutputName>EMBED-Services-Dashboard-$(AppVersion)-x64</OutputName>
+    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+  <Target Name="ValidateInstallerInputs" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(AppVersion)' == ''" Text="Use Build-Installer.ps1 to supply the application version." />
+    <Error Condition="'$(PublishDir)' == '' Or !Exists('$(PublishDir)\EmbedDashboard.exe')" Text="Use Build-Installer.ps1 to publish the application first." />
+  </Target>
+</Project>

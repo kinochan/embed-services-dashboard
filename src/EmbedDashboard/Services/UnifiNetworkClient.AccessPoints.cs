@@ -9,7 +9,8 @@ public sealed partial class UnifiNetworkClient
 {
     public async Task<UnifiAccessPointResult> GetAccessPointsAsync(
         string origin, string apiKey, string siteId, string certificateSha256,
-        bool skipCertificateValidation, CancellationToken cancellationToken = default)
+        bool skipCertificateValidation, IReadOnlySet<string> addresses,
+        CancellationToken cancellationToken = default)
     {
         var consoleUri = ValidateConsoleOrigin(origin);
         var pin = NormalizeFingerprint(certificateSha256);
@@ -23,11 +24,12 @@ public sealed partial class UnifiNetworkClient
         using var client = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.Add("X-API-Key", apiKey);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        return await GetAccessPointsAsync(client, baseUri, siteId, cancellationToken).ConfigureAwait(false);
+        return await GetAccessPointsAsync(client, baseUri, siteId, addresses, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task<UnifiAccessPointResult> GetAccessPointsAsync(
-        HttpClient client, Uri baseUri, string siteId, CancellationToken cancellationToken = default)
+        HttpClient client, Uri baseUri, string siteId, IReadOnlySet<string> addresses,
+        CancellationToken cancellationToken = default)
     {
         siteId = await ResolveSiteIdAsync(client, baseUri, siteId, cancellationToken).ConfigureAwait(false);
 
@@ -59,17 +61,22 @@ public sealed partial class UnifiNetworkClient
                 continue;
             }
 
-            var id = GetRequiredString(device, "id");
-            if (!Guid.TryParse(id, out var deviceId))
-            {
-                throw new InvalidOperationException("UniFi returned an invalid device ID.");
-            }
-
             var ip = OptionalString(device, "ipAddress").Trim();
             if (!PingMonitorService.IsCanonicalIpv4(ip))
             {
                 warnings.Add($"AP {GetRequiredString(device, "name")} has no usable IPv4 address and was not listed.");
                 continue;
+            }
+
+            if (!addresses.Contains(ip))
+            {
+                continue;
+            }
+
+            var id = GetRequiredString(device, "id");
+            if (!Guid.TryParse(id, out var deviceId))
+            {
+                throw new InvalidOperationException("UniFi returned an invalid device ID.");
             }
 
             var name = GetRequiredString(device, "name");

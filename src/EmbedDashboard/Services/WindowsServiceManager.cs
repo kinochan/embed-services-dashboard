@@ -6,7 +6,8 @@ public sealed record ServiceSnapshot(
     string Name,
     string Status,
     bool IsInstalled,
-    string? Error = null);
+    string? Error = null,
+    ServiceResourceMetrics? Metrics = null);
 
 public enum ServiceAction
 {
@@ -18,8 +19,9 @@ public enum ServiceAction
 public sealed class WindowsServiceManager
 {
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(30);
+    private readonly ServiceResourceSampler _resourceSampler = new();
 
-    public IReadOnlyList<ServiceSnapshot> GetStatuses()
+    public IReadOnlyList<ServiceSnapshot> GetStatuses(IReadOnlySet<string> monitoredNames)
     {
         var controllers = ServiceController.GetServices();
 
@@ -29,9 +31,19 @@ public sealed class WindowsServiceManager
                 controller => controller.ServiceName,
                 StringComparer.OrdinalIgnoreCase);
 
-            return ServiceCatalog.All
-                .Select(definition => GetStatus(definition, byName))
+            var snapshots = ServiceCatalog.All
+                .Select(definition => !byName.ContainsKey(definition.Name)
+                    ? new ServiceSnapshot(definition.Name, "Not installed", false)
+                    : monitoredNames.Contains(definition.Name)
+                        ? GetStatus(definition, byName)
+                        : new ServiceSnapshot(definition.Name, "Monitoring off", true))
                 .ToArray();
+            var runningNames = snapshots.Where(snapshot => snapshot.Status == "Running")
+                .Select(snapshot => snapshot.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var metrics = _resourceSampler.Collect(runningNames);
+            return snapshots.Select(snapshot => metrics.TryGetValue(snapshot.Name, out var resource)
+                ? snapshot with { Metrics = resource }
+                : snapshot).ToArray();
         }
         finally
         {

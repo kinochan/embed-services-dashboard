@@ -1,0 +1,58 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="EMBED Services Dashboard"
+           Manufacturer="EMBED Services Dashboard"
+           Version="$(var.AppVersion)"
+           UpgradeCode="6f0bead1-b1b7-4139-ba6f-4c3f4d58d1bf"
+           Scope="perMachine">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of EMBED Services Dashboard is already installed." />
+    <Launch Condition="VersionNT64" Message="EMBED Services Dashboard requires 64-bit Windows." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="DashboardIcon.exe" SourceFile="..\dashboard.ico" />
+    <Property Id="ARPPRODUCTICON" Value="DashboardIcon.exe" />
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousInstallFolder" Root="HKLM"
+                      Key="Software\EMBED\ServicesDashboard\Installer"
+                      Name="InstallLocation" Type="raw" />
+    </Property>
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFilesFolder">
+      <Directory Id="ECS7Folder" Name="ECS7">
+        <Directory Id="INSTALLFOLDER" Name="TSDashboard">
+          <Component Id="DashboardExecutable">
+            <File Id="DashboardExe" Source="$(var.PublishDir)\EmbedDashboard.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder"
+                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Icon="DashboardIcon.exe" Advertise="yes" />
+              <Shortcut Id="DesktopShortcut" Directory="DesktopFolder"
+                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Icon="DashboardIcon.exe" Advertise="yes" />
+            </File>
+          </Component>
+          <Component Id="InstallLocation">
+            <RegistryValue Root="HKLM" Key="Software\EMBED\ServicesDashboard\Installer"
+                           Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Dashboard" Title="EMBED Services Dashboard">
+      <ComponentRef Id="DashboardExecutable" />
+      <ComponentRef Id="InstallLocation" />
+      <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**">
+        <Exclude Files="$(var.PublishDir)\EmbedDashboard.exe" />
+      </Files>
+    </Feature>
+
+    <UI>
+      <UIRef Id="DashboardInstallUI" />
+    </UI>
+  </Package>
+</Wix>

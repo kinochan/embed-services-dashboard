@@ -7,7 +7,7 @@ public sealed class WindowsEventLogReader
 {
     private const int MaxEvents = 200;
     private const string Query =
-        "*[System[Provider[@Name='Service Control Manager'] and TimeCreated[timediff(@SystemTime) <= 86400000]]]";
+        "*[System[Provider[@Name='Service Control Manager'] and TimeCreated[timediff(@SystemTime) <= 259200000]]]";
 
     public IReadOnlyList<WindowsEventEntry> ReadRecentServiceEvents()
     {

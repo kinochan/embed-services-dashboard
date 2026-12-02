@@ -1,2 +1,4 @@
 src/EmbedDashboard/bin/
 src/EmbedDashboard/obj/
+installer/bin/
+installer/obj/

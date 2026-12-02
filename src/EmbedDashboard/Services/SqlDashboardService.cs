@@ -247,32 +247,6 @@ public sealed class SqlDashboardService
                     "ECS7 uses SIMPLE recovery; SQL Server cannot take the requested transaction-log backup.");
             }
 
-            int? fullBackupAgeMinutes;
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandTimeout = 15;
-                command.CommandText = """
-                    SELECT DATEDIFF(MINUTE, MAX(backup_finish_date), GETDATE())
-                    FROM msdb.dbo.backupset
-                    WHERE database_name = @databaseName AND type = 'D';
-                    """;
-                command.Parameters.Add("@databaseName", SqlDbType.NVarChar, 128).Value = "ECS7";
-                var value = command.ExecuteScalar();
-                fullBackupAgeMinutes = value is null or DBNull ? null : Convert.ToInt32(value, CultureInfo.InvariantCulture);
-            }
-
-            if (fullBackupAgeMinutes is null)
-            {
-                throw new InvalidOperationException("No successful full backup of ECS7 is recorded in msdb.");
-            }
-
-            if (fullBackupAgeMinutes > settings.FullBackupMaxAgeMinutes)
-            {
-                throw new InvalidOperationException(
-                    $"The last full backup is {fullBackupAgeMinutes} minutes old; the configured maximum is " +
-                    $"{settings.FullBackupMaxAgeMinutes} minutes.");
-            }
-
             using (var command = connection.CreateCommand())
             {
                 command.CommandTimeout = 15;
@@ -301,43 +275,36 @@ public sealed class SqlDashboardService
             stage = "Shrink";
             var escapedLogName = EscapeSqlLiteral(settings.LogicalLogName);
             var quotedLogName = QuoteIdentifier(settings.LogicalLogName);
-            long currentPages = 0;
-            for (var pass = 1; pass <= 6; pass++)
+            ShrinkLog(() =>
             {
                 ExecuteNonQuery(
                     connection,
                     $"DBCC SHRINKFILE (N'{escapedLogName}', {settings.ShrinkTargetMb});",
                     timeoutSeconds: 1800);
 
-                using (var command = connection.CreateCommand())
-                {
-                    command.CommandTimeout = 15;
-                    command.CommandText = """
-                        SELECT CAST(size AS bigint)
-                        FROM sys.database_files
-                        WHERE name = @fileName AND type_desc = 'LOG';
-                        """;
-                    command.Parameters.Add("@fileName", SqlDbType.NVarChar, 128).Value = settings.LogicalLogName;
-                    currentPages = Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-                }
-
-                if (currentPages <= settings.ShrinkTargetMb * 128L || pass == 6)
-                {
-                    break;
-                }
-
+                using var command = connection.CreateCommand();
+                command.CommandTimeout = 15;
+                command.CommandText = """
+                    SELECT CAST(size AS bigint)
+                    FROM sys.database_files
+                    WHERE name = @fileName AND type_desc = 'LOG';
+                    """;
+                command.Parameters.Add("@fileName", SqlDbType.NVarChar, 128).Value = settings.LogicalLogName;
+                return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+            }, () =>
+            {
                 ExecuteNonQuery(connection, "CHECKPOINT;", timeoutSeconds: 1800);
                 ExecuteNonQuery(
                     connection,
                     $"BACKUP LOG [ECS7] TO DISK = N'{escapedBackupPath}';",
                     timeoutSeconds: 1800);
-            }
+            }, settings.ShrinkTargetMb * 128L);
 
             stage = "Growth settings";
             ExecuteNonQuery(
                 connection,
                 $"ALTER DATABASE [ECS7] MODIFY FILE (NAME = {quotedLogName}, " +
-                $"FILEGROWTH = {settings.GrowthMb}MB, MAXSIZE = 10240MB);",
+                $"FILEGROWTH = {settings.GrowthMb}MB, MAXSIZE = {settings.MaxSizeMb}MB);",
                 timeoutSeconds: 1800);
 
             stage = "Verification";
@@ -379,10 +346,10 @@ public sealed class SqlDashboardService
 
             if (isPercentGrowth ||
                 growthPages != settings.GrowthMb * 128L ||
-                maxSizePages != 1_310_720L)
+                maxSizePages != settings.MaxSizeMb * 128L)
             {
                 throw new InvalidOperationException(
-                    $"Final file growth settings do not match {settings.GrowthMb} MB growth and a 10,240 MB maximum.");
+                    $"Final file growth settings do not match {settings.GrowthMb} MB growth and a {settings.MaxSizeMb} MB maximum.");
             }
 
             return new SqlMaintenanceResult(
@@ -400,6 +367,20 @@ public sealed class SqlDashboardService
                 stage,
                 backupCompleted,
                 $" {stage} failed: {GetDeepestMessage(exception)}".Trim());
+        }
+    }
+
+    internal static void ShrinkLog(Func<long> shrink, Action prepareRetry, long targetPages)
+    {
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            if (shrink() <= targetPages || attempt == maxAttempts)
+            {
+                return;
+            }
+
+            prepareRetry();
         }
     }
 
@@ -427,11 +408,16 @@ public sealed class SqlDashboardService
                 "File growth must be from 1 to 10,240 MB.");
         }
 
-        if (settings.FullBackupMaxAgeMinutes is < 5 or > 1440)
+        if (settings.MaxSizeMb is < 1 or > 2097152)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(settings.FullBackupMaxAgeMinutes),
-                "Maximum full backup age must be from 5 to 1,440 minutes.");
+                nameof(settings.MaxSizeMb),
+                "Maximum log file size must be from 1 to 2,097,152 MB.");
+        }
+
+        if (settings.MaxSizeMb < settings.ShrinkTargetMb)
+        {
+            throw new ArgumentException("Maximum log file size must be at least the shrink target.");
         }
 
         var directory = settings.BackupDirectory.Trim();
