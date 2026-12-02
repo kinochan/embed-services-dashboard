@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.IO;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -293,36 +294,25 @@ public partial class MainWindow
 
         var target = device.Target;
         _deviceConnectBusy = true;
-        DeviceStatusText.Text = $"Checking interactive sessions on {device.Name}...";
+        
         try
         {
-            IReadOnlyList<int>? sessions = null;
-            string? error = null;
-            try { sessions = await Task.Run(() => _deviceSessions.GetInteractiveSessionIds(target)); }
-            catch (Exception exception) { error = exception.Message; }
-            if (sessions is { Count: > 0 })
+            DeviceStatusText.Text = $"Connecting to {device.Name}...";
+            
+            if (!PromptForPassword(device.Name, out var username, out var password))
             {
-                Process.Start(new ProcessStartInfo("mstsc.exe", $"/v:{target} /shadow:{sessions[0]} /control")
-                {
-                    UseShellExecute = true
-                });
-                DeviceStatusText.Text = $"Joining session {sessions[0]} on {device.Name}; the user may be asked for permission.";
+                DeviceStatusText.Text = "Remote Desktop connection cancelled.";
+                return;
             }
-            else
+
+            if (string.IsNullOrWhiteSpace(username))
             {
-                var reason = error is null
-                    ? "No interactive desktop session was detected."
-                    : $"Could not check signed-in sessions: {error}";
-                if (MessageBox.Show(this,
-                        $"{reason}\n\nOpen a normal Remote Desktop session to {device.Name}? This can lock or sign out a user.",
-                        "Remote Desktop", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                {
-                    DeviceStatusText.Text = "Remote Desktop cancelled.";
-                    return;
-                }
-                Process.Start(new ProcessStartInfo("mstsc.exe", $"/v:{target}") { UseShellExecute = true });
-                DeviceStatusText.Text = $"Opened a normal Remote Desktop session to {device.Name}.";
+                DeviceStatusText.Text = "Username is required.";
+                return;
             }
+
+            LaunchRdpWithCredentials(target, username, password);
+            DeviceStatusText.Text = $"Opened Remote Desktop session to {device.Name}.";
         }
         catch (Exception exception)
         {
@@ -330,7 +320,6 @@ public partial class MainWindow
         }
         finally { _deviceConnectBusy = false; }
     }
-
     private void RemoveDevice_Click(object sender, RoutedEventArgs e)
     {
         if (DeviceFromSender(sender) is not { } device)
@@ -369,5 +358,347 @@ public partial class MainWindow
             element = element is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
+    }
+
+    private void LaunchRdpWithPassword(string deviceName, string target, int? sessionId = null)
+    {
+        try
+        {
+            // Prompt for password
+            var passwordWindow = new Window
+            {
+                Title = $"Enter password for {deviceName}",
+                Width = 400,
+                Height = 160,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                Background = FindResource("WindowBackground") as Brush,
+                Foreground = FindResource("TextPrimary") as Brush,
+                ResizeMode = ResizeMode.NoResize
+            };
+
+            var grid = new Grid { Margin = new Thickness(20) };
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = "Password:",
+                Margin = new Thickness(0, 0, 0, 8),
+                Foreground = FindResource("TextPrimary") as Brush
+            };
+            Grid.SetRow(label, 0);
+            grid.Children.Add(label);
+
+            var passwordBox = new System.Windows.Controls.PasswordBox
+            {
+                Margin = new Thickness(0, 0, 0, 16),
+                Padding = new Thickness(8),
+                Background = FindResource("ControlBackground") as Brush,
+                Foreground = FindResource("TextPrimary") as Brush,
+                BorderBrush = FindResource("ControlBorder") as Brush,
+                BorderThickness = new Thickness(1)
+            };
+            Grid.SetRow(passwordBox, 1);
+            grid.Children.Add(passwordBox);
+
+            var buttonPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            Grid.SetRow(buttonPanel, 2);
+            grid.Children.Add(buttonPanel);
+
+            var okButton = new Button
+            {
+                Content = "Connect",
+                Width = 80,
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = FindResource("Accent") as Brush,
+                Foreground = FindResource("TextPrimary") as Brush,
+                IsDefault = true
+            };
+
+            var cancelButton = new Button
+            {
+                Content = "Cancel",
+                Width = 80,
+                Padding = new Thickness(12, 8, 12, 8),
+                Background = FindResource("ControlBackground") as Brush,
+                Foreground = FindResource("TextPrimary") as Brush,
+                IsCancel = true
+            };
+
+            buttonPanel.Children.Add(okButton);
+            buttonPanel.Children.Add(cancelButton);
+
+            passwordWindow.Content = grid;
+
+            okButton.Click += (s, e) =>
+            {
+                var password = passwordBox.Password;
+                passwordWindow.DialogResult = true;
+                passwordWindow.Close();
+
+                // Create RDP file with credentials
+                var rdpPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"rdp_{Guid.NewGuid()}.rdp");
+                try
+                {
+                    var rdpContent = GenerateRdpContent(target, password, sessionId);
+                    System.IO.File.WriteAllText(rdpPath, rdpContent);
+                    Process.Start(new ProcessStartInfo(rdpPath) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Error: {ex.Message}", "RDP Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    if (System.IO.File.Exists(rdpPath))
+                        System.IO.File.Delete(rdpPath);
+                }
+            };
+
+            cancelButton.Click += (s, e) =>
+            {
+                passwordWindow.DialogResult = false;
+                passwordWindow.Close();
+            };
+
+            passwordWindow.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Error opening RDP dialog: {ex.Message}", "RDP Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string GenerateRdpContent(string target, string password, int? sessionId)
+    {
+        var rdp = $@"screen mode id:i:2
+use multimon:i:0
+desktopwidth:i:1920
+desktopheight:i:1080
+session bpp:i:32
+connection type:i:7
+server port:i:3389
+full address:s:{target}
+username:s:{target}\Administrator
+password 51:s:{EncryptRdpPassword(password)}
+prompt for credentials on client:i:0
+administrative session:i:1
+allow font smoothing:i:1
+compression:i:1
+keyboardhook:i:2
+audiomode:i:0
+redirectprinters:i:0
+redirectcomports:i:0
+redirectsmartcards:i:0
+redirectclipboard:i:1
+redirectposdevices:i:0
+autoreconnection enabled:i:1
+authentication level:i:0
+negotiate security layer:i:1
+enablecredsspsupport:i:1
+promptcredentialonce:i:0
+remoteapplicationmode:i:0
+alternate shell:s:
+shell working directory:s:
+gatewayhostname:s:
+gatewayusagemethod:i:4
+gatewaycredentialssource:i:4
+gatewaycredentialslocation:i:0
+gatewayprofileusagemethod:i:0
+promptcredentialonce:i:0
+use redirection server name:i:0
+rdgiskdcproxy:i:0
+kdcproxyname:s:";
+
+        if (sessionId.HasValue)
+            rdp += $"\nsession bpp:i:32\nshell working directory:s:\nnew session bpp:i:32\nshadow:i:{sessionId}";
+
+        return rdp;
+    }
+
+    private string EncryptRdpPassword(string password)
+    {
+        byte[] data = System.Text.Encoding.Unicode.GetBytes(password);
+        byte[] key = { 0xA0, 0x2D, 0x3A };
+        for (int i = 0; i < data.Length; i++)
+            data[i] ^= key[i % key.Length];
+        return Convert.ToBase64String(data);
+    }
+
+    private void LaunchRdpWithCredentials(string target, string username, string password)
+    {
+        try
+        {
+            var tempRdpPath = Path.Combine(Path.GetTempPath(), $"embed-{Guid.NewGuid()}.rdp");
+            
+            // Encrypt password using RDP encryption (XOR with specific key and Base64 encode)
+            var encryptedPassword = EncryptRdpPassword(password);
+            
+            // Create .rdp file content with embedded credentials
+            var rdpContent = $@"full address:s:{target}
+username:s:{username}
+password 51:s:{encryptedPassword}
+administrative session:i:1
+prompt for credentials:i:0
+promptcredentialonce:i:0
+";
+            
+            File.WriteAllText(tempRdpPath, rdpContent);
+            
+            // Launch RDP with the credentials file
+            Process.Start(new ProcessStartInfo("mstsc.exe", $"{tempRdpPath}")
+            {
+                UseShellExecute = true
+            });
+            
+            // Clean up temp file after a delay (mstsc will have read it by then)
+            _ = Task.Delay(2000).ContinueWith(_ => 
+            {
+                try { File.Delete(tempRdpPath); }
+                catch { }
+            });
+        }
+        catch (Exception ex)
+        {
+            DeviceStatusText.Text = $"Error launching RDP: {ex.Message}";
+        }
+    }
+
+    private bool PromptForPassword(string deviceName, out string username, out string password)
+    {
+        username = string.Empty;
+        password = string.Empty;
+        
+        string tempUsername = string.Empty;
+        string tempPassword = string.Empty;
+
+        var window = new Window
+        {
+            Title = "Remote Desktop Credentials",
+            Width = 350,
+            Height = 200,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = FindResource("WindowBackground") as Brush,
+            Foreground = FindResource("TextPrimary") as Brush,
+            ShowInTaskbar = false
+        };
+
+        var grid = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            },
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
+                new RowDefinition { Height = GridLength.Auto }
+            },
+            Margin = new Thickness(16)
+        };
+
+        var titleBlock = new TextBlock
+        {
+            Text = $"Enter credentials for {deviceName}:",
+            Margin = new Thickness(0, 0, 0, 12),
+            FontSize = 14,
+            FontWeight = FontWeights.Bold
+        };
+        Grid.SetColumnSpan(titleBlock, 2);
+        grid.Children.Add(titleBlock);
+
+        var userLabel = new TextBlock
+        {
+            Text = "Username:",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        Grid.SetRow(userLabel, 1);
+        grid.Children.Add(userLabel);
+
+        var userBox = new TextBox
+        {
+            Margin = new Thickness(0, 0, 0, 12),
+            Padding = new Thickness(8)
+        };
+        Grid.SetRow(userBox, 1);
+        Grid.SetColumn(userBox, 1);
+        userBox.Focus();
+        grid.Children.Add(userBox);
+
+        var passLabel = new TextBlock
+        {
+            Text = "Password:",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        Grid.SetRow(passLabel, 2);
+        grid.Children.Add(passLabel);
+
+        var passBox = new PasswordBox
+        {
+            Margin = new Thickness(0, 0, 0, 12),
+            Padding = new Thickness(8)
+        };
+        Grid.SetRow(passBox, 2);
+        Grid.SetColumn(passBox, 1);
+        grid.Children.Add(passBox);
+
+        var buttonPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        Grid.SetRow(buttonPanel, 4);
+        Grid.SetColumnSpan(buttonPanel, 2);
+        grid.Children.Add(buttonPanel);
+
+        var okButton = new Button
+        {
+            Content = "Connect",
+            Width = 80,
+            Padding = new Thickness(12, 8, 12, 8),
+            IsDefault = true
+        };
+
+        var cancelButton = new Button
+        {
+            Content = "Cancel",
+            Width = 80,
+            Padding = new Thickness(12, 8, 12, 8),
+            IsCancel = true
+        };
+
+        buttonPanel.Children.Add(okButton);
+        buttonPanel.Children.Add(cancelButton);
+
+        var scrollViewer = new ScrollViewer { Content = grid };
+        window.Content = scrollViewer;
+
+        okButton.Click += (s, e) =>
+        {
+            tempUsername = userBox.Text;
+            tempPassword = passBox.Password;
+            window.DialogResult = true;
+        };
+
+        cancelButton.Click += (s, e) => window.DialogResult = false;
+
+        bool result = window.ShowDialog() == true;
+        if (result)
+        {
+            username = tempUsername;
+            password = tempPassword;
+        }
+        return result;
     }
 }

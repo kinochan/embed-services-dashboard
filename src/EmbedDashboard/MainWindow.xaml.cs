@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private bool _readersLoaded;
     private bool _readerLoadBusy;
     private bool _accessPointPingBusy;
+    private bool _supportSnapshotBusy;
     private bool _accessPointRangeScanned;
     private bool _unifiCheckBusy;
     private bool _accessPointUnifiBusy;
@@ -2611,193 +2612,81 @@ public partial class MainWindow : Window
 
     private void SupportLoginCheckUser_Click(object sender, RoutedEventArgs e)
     {
-        try
+        var userName = txtLoginUser.Text?.Trim();
+        if (string.IsNullOrEmpty(userName))
         {
-            var userName = txtLoginUser.Text?.Trim();
-            if (string.IsNullOrEmpty(userName))
-            {
-                txtLoginStatus.Text = "Please enter a user name.";
-                return;
-            }
-
-            if (string.IsNullOrEmpty(_sqlSettings?.Server))
-            {
-                txtLoginStatus.Text = "SQL Server not configured. Please connect to SQL first.";
-                return;
-            }
-
-            var fullUserName = "EMBED" + userName;
-            var checkQuery = $@"SELECT COUNT(*) FROM [dbo].[app_user] WHERE [user_name] = '{fullUserName.Replace("'", "''")}'";
-
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    var builder1 = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder
-                    {
-                        DataSource = _sqlSettings.Server,
-                        InitialCatalog = _sqlInfo?.Database ?? "master",
-                        IntegratedSecurity = true,
-                        TrustServerCertificate = true,
-                        ConnectTimeout = 5,
-                        ApplicationName = "EMBED Services Dashboard"
-                    };
-
-                    using (var connection = new Microsoft.Data.SqlClient.SqlConnection(builder1.ConnectionString))
-                    {
-                        connection.Open();
-                        using (var command = new Microsoft.Data.SqlClient.SqlCommand(checkQuery, connection))
-                        {
-                            var result = (int?)command.ExecuteScalar() ?? 0;
-                            Dispatcher.Invoke(() =>
-                            {
-                                if (result > 0)
-                                {
-                                    txtLoginStatus.Text = $"User '{fullUserName}' exists in this database.";
-                                }
-                                else
-                                {
-                                    txtLoginStatus.Text = $"User '{fullUserName}' does NOT exist in this database.";
-                                }
-                            });
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        txtLoginStatus.Text = $"Error checking user: {ex.Message}";
-                    });
-                }
-            });
+            txtLoginStatus.Text = "Please enter a user name.";
+            return;
         }
-        catch (Exception exception)
+
+        if (string.IsNullOrEmpty(_sqlSettings?.Server))
         {
-            txtLoginStatus.Text = $"Error: {exception.Message}";
+            txtLoginStatus.Text = "SQL Server not configured. Please connect to SQL first.";
+            return;
         }
+
+        var service = new EmbedDashboard.Services.SupportLoginService(_sqlSettings.Server, _sqlInfo?.Database, Dispatcher);
+        service.StatusChanged += (msg) => txtLoginStatus.Text = msg;
+        service.CheckUserExists(userName);
     }
 
     private void SupportLoginApply_Click(object sender, RoutedEventArgs e)
     {
-        try
+        var userName = txtLoginUser.Text?.Trim();
+        var passwordHash = pwdLoginHash?.Password ?? string.Empty;
+
+        if (string.IsNullOrEmpty(userName))
         {
-            var userName = txtLoginUser.Text?.Trim();
-            var passwordHash = pwdLoginHash?.Password ?? string.Empty;
-
-            if (string.IsNullOrEmpty(userName))
-            {
-                txtLoginStatus.Text = "Please enter a user name.";
-                return;
-            }
-
-            if (string.IsNullOrEmpty(passwordHash) || passwordHash.Length != 32)
-            {
-                txtLoginStatus.Text = "Please enter a valid 32-character password hash.";
-                return;
-            }
-
-            if (string.IsNullOrEmpty(_sqlSettings?.Server))
-            {
-                txtLoginStatus.Text = "SQL Server not configured. Please connect to SQL first.";
-                return;
-            }
-
-            var fullUserName = "EMBED" + userName;
-            var result = MessageBox.Show(
-                $"Add or reset login '{fullUserName}' with the provided password hash?\r\n\r\nThis will:\r\n• Create the user if it does not exist\r\n• Reset password if it does\r\n• Set user_type to 1 (support)",
-                "Support Login",
-                MessageBoxButton.OKCancel,
-                MessageBoxImage.Question);
-
-            if (result == MessageBoxResult.OK)
-            {
-                ExecuteSupportLoginOperationAsync(fullUserName, passwordHash);
-            }
+            txtLoginStatus.Text = "Please enter a user name.";
+            return;
         }
-        catch (Exception exception)
+
+        if (string.IsNullOrEmpty(passwordHash) || passwordHash.Length != 32)
         {
-            txtLoginStatus.Text = $"Error: {exception.Message}";
+            txtLoginStatus.Text = "Please enter a valid 32-character password hash.";
+            return;
+        }
+
+        if (string.IsNullOrEmpty(_sqlSettings?.Server))
+        {
+            txtLoginStatus.Text = "SQL Server not configured. Please connect to SQL first.";
+            return;
+        }
+
+        var fullUserName = "EMBED " + userName;
+        var result = MessageBox.Show(
+            $"Add or reset login '{fullUserName}' with the provided password hash?\r\n\r\nThis will:\r\n• Create the user if it does not exist\r\n• Reset password if it does\r\n• Set User_Type to 1 (support)",
+            "Support Login",
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Question);
+
+        if (result == MessageBoxResult.OK)
+        {
+            ExecuteSupportLoginOperationAsync(userName, passwordHash);
         }
     }
 
     private async void ExecuteSupportLoginOperationAsync(string userName, string passwordHash)
     {
-        try
+        var service = new EmbedDashboard.Services.SupportLoginService(_sqlSettings.Server, _sqlInfo?.Database, Dispatcher);
+        service.StatusChanged += (msg) =>
         {
-            txtLoginStatus.Text = "Applying support login...";
-            
-            await Task.Run(() =>
+            Dispatcher.Invoke(() =>
             {
-                try
+                txtLoginStatus.Text = msg;
+                if (msg.Contains("Success"))
                 {
-                    var builder1 = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder
-                    {
-                        DataSource = _sqlSettings.Server,
-                        InitialCatalog = _sqlInfo?.Database ?? "master",
-                        IntegratedSecurity = true,
-                        TrustServerCertificate = true,
-                        ConnectTimeout = 5,
-                        ApplicationName = "EMBED Services Dashboard"
-                    };
-
-                    using (var connection = new Microsoft.Data.SqlClient.SqlConnection(builder1.ConnectionString))
-                    {
-                        connection.Open();
-                        
-                        // Check if user exists
-                        var checkQuery = $@"SELECT user_id FROM [dbo].[app_user] WHERE [user_name] = '{userName.Replace("'", "''")}'";
-                        int? userId = null;
-                        
-                        using (var command = new Microsoft.Data.SqlClient.SqlCommand(checkQuery, connection))
-                        {
-                            userId = command.ExecuteScalar() as int?;
-                        }
-
-                        string updateQuery;
-                        if (userId.HasValue)
-                        {
-                            // Update existing user
-                            updateQuery = $@"
-                                UPDATE [dbo].[app_user]
-                                SET password_hash = '{passwordHash}', user_type = 1, is_deleted = 0
-                                WHERE user_id = {userId}";
-                        }
-                        else
-                        {
-                            // Create new user
-                            updateQuery = $@"
-                                INSERT INTO [dbo].[app_user] (user_name, password_hash, user_type, is_deleted, created_on)
-                                VALUES ('{userName.Replace("'", "''")}', '{passwordHash}', 1, 0, GETUTCDATE())";
-                        }
-
-                        using (var command = new Microsoft.Data.SqlClient.SqlCommand(updateQuery, connection))
-                        {
-                            command.ExecuteNonQuery();
-                        }
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            txtLoginStatus.Text = $"Success! Support login '{userName}' has been " + 
-                                (userId.HasValue ? "updated." : "created.");
-                            pwdLoginHash.Clear();
-                            txtLoginUser.Clear();
-                        });
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        txtLoginStatus.Text = $"Error applying support login: {ex.Message}";
-                    });
+                    pwdLoginHash.Clear();
+                    txtLoginUser.Clear();
                 }
             });
-        }
-        catch (Exception exception)
-        {
-            txtLoginStatus.Text = $"Error: {exception.Message}";
-        }
+        };
+        await service.CreateOrUpdateUserAsync(userName, passwordHash);
     }
+
 }
+
+
+
+
 
