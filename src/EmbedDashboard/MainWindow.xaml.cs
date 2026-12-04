@@ -76,7 +76,7 @@ public partial class MainWindow : Window
     public ObservableCollection<SqlBackupRow> SqlBackupRows { get; } = [];
     public ObservableCollection<SqlFileInfo> SqlFiles { get; } = [];
 
-    public string DashboardTitle { get; } = "EMBED Services Dashboard - v2.26.7";
+    public string DashboardTitle { get; } = "EMBED Services Dashboard - v2.28.8";
 
     public MainWindow() : this(new ServiceMonitoringSettingsStore())
     {
