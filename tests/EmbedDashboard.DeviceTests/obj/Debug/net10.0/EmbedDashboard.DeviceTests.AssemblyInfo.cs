@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EmbedDashboard.DeviceTests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+83587e616283702852edc4765d59a51674c874e4")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8b8dd801bfce688bc183dd1917239a30d48c185e")]
 [assembly: System.Reflection.AssemblyProductAttribute("EmbedDashboard.DeviceTests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EmbedDashboard.DeviceTests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
