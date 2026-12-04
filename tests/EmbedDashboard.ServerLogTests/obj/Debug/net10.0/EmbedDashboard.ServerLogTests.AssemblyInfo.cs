@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EmbedDashboard.ServerLogTests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+320634cef85464f076b47cf06e614336af410803")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
 [assembly: System.Reflection.AssemblyProductAttribute("EmbedDashboard.ServerLogTests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EmbedDashboard.ServerLogTests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
