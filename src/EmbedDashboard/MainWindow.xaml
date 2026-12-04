@@ -1273,10 +1273,12 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
-                        <Button DockPanel.Dock="Right"
-                                Content="Clear History"
-                                Padding="12,6"
-                                Click="ClearHistory_Click" />
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Export CSV" Padding="12,6" Margin="0,0,6,0"
+                                    Click="ExportHistory_Click" />
+                            <Button Content="Clear History" Padding="12,6"
+                                    Click="ClearHistory_Click" />
+                        </StackPanel>
                         <TextBlock Text="Service state changes and actions, newest first"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" />

@@ -1,4 +1,5 @@
 using EmbedDashboard.Services;
+using EmbedDashboard.Models;
 using System.IO.Compression;
 using System.Net;
 
@@ -30,6 +31,24 @@ var directory = Path.Combine(Path.GetTempPath(), $"embed-device-tests-{Guid.NewG
 Directory.CreateDirectory(directory);
 try
 {
+    var historyPath = Path.Combine(directory, "export.csv");
+    HistoryStore.Export(historyPath, [
+        new HistoryEntry(new DateTime(2026, 12, 4, 9, 8, 7), "Café, \"Station\"", "Devices",
+            "Offline", "Online", "first line\nsecond line"),
+        new HistoryEntry(new DateTime(2026, 12, 3), "=1+1", "  @formula", "\tunsafe", "-1", "+test")
+    ]);
+    var exported = File.ReadAllBytes(historyPath);
+    Require(exported.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }), "History CSV must have a UTF-8 BOM.");
+    var csv = File.ReadAllText(historyPath);
+    Require(csv.StartsWith("Time,Service,Group,Was,Now,Note") &&
+            csv.Contains("\"2026-12-04 09:08:07\",\"Café, \"\"Station\"\"\",\"Devices\",\"Offline\",\"Online\",\"first line\nsecond line\"") &&
+            csv.Contains("\"'=1+1\",\"'  @formula\",\"'\tunsafe\",\"'-1\",\"'+test\""),
+        "History CSV fields, quoting, ordering, or formula protection failed.");
+    HistoryStore.Export(historyPath, []);
+    Require(File.ReadAllText(historyPath) == "Time,Service,Group,Was,Now,Note" + Environment.NewLine,
+        "Empty history export should contain only the header.");
+    File.Delete(historyPath);
+
     var legacy = Path.Combine(directory, "legacy.json");
     var current = Path.Combine(directory, "settings.json");
     File.WriteAllText(legacy, """{"DeviceSeconds":120,"Devices":[{"Name":"KIOSK1","LastKnownIP":"10.0.0.2","LastSeen":"yesterday"}],"SqlServer":"ignored"}""");

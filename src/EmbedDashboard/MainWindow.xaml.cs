@@ -12,6 +12,7 @@ using System.Windows.Data;
 using System.Windows.Threading;
 using EmbedDashboard.Models;
 using EmbedDashboard.Services;
+using Microsoft.Win32;
 
 namespace EmbedDashboard;
 
@@ -699,6 +700,31 @@ public partial class MainWindow : Window
         WindowsEvents.Clear();
         _eventsLoaded = true;
         StatusText.Text = "Event view cleared. Refresh Events to reload Windows events.";
+    }
+
+    private void ExportHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export History",
+            Filter = "CSV files (*.csv)|*.csv",
+            DefaultExt = ".csv",
+            FileName = $"History_Export_{DateTime.Now:yyyy-MM-dd}.csv"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var entries = HistoryGrid.Items.OfType<HistoryEntry>().ToArray();
+            HistoryStore.Export(dialog.FileName, entries);
+            StatusText.Text = $"Exported {entries.Length} history entries to {dialog.FileName}.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            MessageBox.Show(this, $"Could not export history: {exception.Message}", "Export History",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            StatusText.Text = $"Could not export history: {exception.Message}";
+        }
     }
 
     private void ClearHistory_Click(object sender, RoutedEventArgs e)

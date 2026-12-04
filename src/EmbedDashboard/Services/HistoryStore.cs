@@ -69,6 +69,25 @@ public sealed class HistoryStore(string historyDirectory)
         File.AppendAllText(path, line + Environment.NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
+    public static void Export(string path, IEnumerable<HistoryEntry> entries)
+    {
+        using var writer = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        writer.WriteLine("Time,Service,Group,Was,Now,Note");
+        foreach (var entry in entries)
+        {
+            var fields = new[]
+            {
+                entry.Time.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                entry.ServiceName,
+                entry.Group,
+                entry.OldStatus,
+                entry.NewStatus,
+                entry.Note
+            };
+            writer.WriteLine(string.Join(",", fields.Select(EscapeExportField)));
+        }
+    }
+
     public void Clear()
     {
         if (!Directory.Exists(historyDirectory))
@@ -86,6 +105,17 @@ public sealed class HistoryStore(string historyDirectory)
     {
         var normalized = value.Replace('\r', ' ').Replace('\n', ' ');
         return $"\"{normalized.Replace("\"", "\"\"")}\"";
+    }
+
+    private static string EscapeExportField(string value)
+    {
+        var trimmed = value.AsSpan().TrimStart();
+        if ((value.Length > 0 && value[0] is '\t' or '\r' or '\n') ||
+            (!trimmed.IsEmpty && trimmed[0] is '=' or '+' or '-' or '@'))
+        {
+            value = "'" + value;
+        }
+        return $"\"{value.Replace("\"", "\"\"")}\"";
     }
 
     private static List<List<string>> ParseCsv(string content)

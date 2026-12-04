@@ -1,0 +1,17 @@
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests.deps.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests.runtimeconfig.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests.runtimeconfig.dev.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/bin/Debug/net10.0/EmbedDashboard.DeviceTests.pdb
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.GeneratedMSBuildEditorConfig.editorconfig
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.AssemblyInfoInputs.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.AssemblyInfo.cs
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.csproj.CoreCompileInputs.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.sourcelink.json
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/refint/EmbedDashboard.DeviceTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.pdb
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDashboard.DeviceTests.genruntimeconfig.cache
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/ref/EmbedDashboard.DeviceTests.dll
+/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/obj/Debug/net10.0/EmbedDas.16FD5DDC.Up2Date
