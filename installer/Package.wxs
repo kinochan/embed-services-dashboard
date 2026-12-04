@@ -5,8 +5,7 @@
            UpgradeCode="6f0bead1-b1b7-4139-ba6f-4c3f4d58d1bf"
            Scope="perMachine">
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="A newer version of EMBED Services Dashboard is already installed." />
+                  AllowDowngrades="yes" />
     <Launch Condition="VersionNT64" Message="EMBED Services Dashboard requires 64-bit Windows." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -56,3 +55,4 @@
     </UI>
   </Package>
 </Wix>
+

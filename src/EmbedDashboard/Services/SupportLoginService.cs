@@ -128,7 +128,16 @@ public class SupportLoginService
 
                         using (var command = new SqlCommand(checkQuery, connection))
                         {
-                            userId = command.ExecuteScalar() as int?;
+                            var result = command.ExecuteScalar();
+                            if (result != null && result != DBNull.Value)
+                            {
+                                if (result is int i)
+                                    userId = i;
+                                else if (result is byte b)
+                                    userId = (int)b;
+                                else
+                                    userId = Convert.ToInt32(result);
+                            }
                         }
 
                         string updateQuery;

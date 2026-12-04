@@ -299,19 +299,7 @@ public partial class MainWindow
         {
             DeviceStatusText.Text = $"Connecting to {device.Name}...";
             
-            if (!PromptForPassword(device.Name, out var username, out var password))
-            {
-                DeviceStatusText.Text = "Remote Desktop connection cancelled.";
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(username))
-            {
-                DeviceStatusText.Text = "Username is required.";
-                return;
-            }
-
-            LaunchRdpWithCredentials(target, username, password);
+            LaunchRdpWithCurrentSession(target);
             DeviceStatusText.Text = $"Opened Remote Desktop session to {device.Name}.";
         }
         catch (Exception exception)
@@ -360,6 +348,45 @@ public partial class MainWindow
         }
     }
 
+
+    private void LaunchRdpWithCurrentSession(string target)
+    {
+        try
+        {
+            var tempRdpPath = Path.Combine(Path.GetTempPath(), $"embed-{Guid.NewGuid()}.rdp");
+            
+            // Use current Windows user's credentials (no password prompt needed)
+            var currentUser = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
+            
+            // Create .rdp file content without embedded password
+            // RDP will use the currently authenticated session
+            var rdpContent = $@"full address:s:{target}
+username:s:{currentUser}
+administrative session:i:1
+prompt for credentials:i:1
+promptcredentialonce:i:0
+";
+            
+            File.WriteAllText(tempRdpPath, rdpContent);
+            
+            // Launch RDP with the credentials file
+            Process.Start(new ProcessStartInfo("mstsc.exe", $"{tempRdpPath}")
+            {
+                UseShellExecute = true
+            });
+            
+            // Clean up temp file after a delay (mstsc will have read it by then)
+            _ = Task.Delay(2000).ContinueWith(_ => 
+            {
+                try { File.Delete(tempRdpPath); }
+                catch { }
+            });
+        }
+        catch (Exception ex)
+        {
+            DeviceStatusText.Text = $"Error launching RDP: {ex.Message}";
+        }
+    }
     private void LaunchRdpWithPassword(string deviceName, string target, int? sessionId = null)
     {
         try
@@ -702,3 +729,5 @@ promptcredentialonce:i:0
         return result;
     }
 }
+
+

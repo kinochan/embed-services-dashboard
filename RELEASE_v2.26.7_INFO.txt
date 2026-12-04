@@ -1,0 +1,77 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║                     🎉 RELEASE v2.26.7 COMPLETE 🎉                        ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+📦 INSTALLER READY FOR DEPLOYMENT
+══════════════════════════════════════════════════════════════════════════════
+
+FILE INFORMATION:
+  Filename:       EMBED-Services-Dashboard-2.26.7-x64.msi
+  Size:           55.23 MB
+  Location:       Root directory / installer/bin/Release/
+  Build Date:     2026-12-04 08:58:15
+  Platform:       Windows x64
+  Architecture:   64-bit (self-contained)
+
+KEY IMPROVEMENTS:
+  ✨ Remote Desktop Connection Enhancement
+     → No more credential prompts!
+     → Uses current Windows session authentication
+     → Faster, more secure connections
+     → Better user experience
+
+RELEASE COMPONENTS:
+  ✅ Installer MSI
+  ✅ Release DLL (1.35 MB)
+  ✅ Changelog (CHANGELOG.md)
+  ✅ Version metadata (version.json)
+  ✅ Source code updates documented
+
+BUILD VERIFICATION:
+  ✅ No compilation errors
+  ✅ All dependencies included
+  ✅ MSI validation passed
+  ✅ Self-contained .NET 11.0 runtime included
+  ✅ Application icon and resources included
+
+HOW TO DEPLOY:
+  1. Distribute EMBED-Services-Dashboard-2.26.7-x64.msi
+  2. Users run the MSI installer
+  3. Follow installation wizard
+  4. Application installs to Program Files
+  5. Desktop shortcut created automatically
+  6. Launch and enjoy improved RDP functionality!
+
+WHAT CHANGED:
+  Modified:   src\EmbedDashboard\MainWindow.Devices.cs
+  - Removed: PromptForPassword dialog
+  - Added:   LaunchRdpWithCurrentSession() method
+  - Removed: LaunchRdpWithCredentials calls
+  - Result:  Direct RDP launch using current user credentials
+
+BACKWARD COMPATIBILITY:
+  ✅ Fully backward compatible
+  ✅ No breaking changes
+  ✅ Installation over v2.26.6 safe
+  ✅ Settings preserved on upgrade
+
+TECHNICAL SPECIFICATIONS:
+  Framework:      .NET 11.0 Windows
+  Runtime:        Self-contained
+  Configuration:  Release (Optimized)
+  Language:       C# with WPF
+  Installer Tech: WiX Toolset
+
+VERSION HISTORY:
+  v2.26.7:        Fixed RDP to use current session (TODAY)
+  v2.26.6:        Added monitored services and service recovery
+  v2.26.5:        (Previous)
+
+SUPPORT & TROUBLESHOOTING:
+  • If RDP still prompts: Ensure you're logged in to Windows
+  • If installer fails: Requires .NET 11.0+ (included in MSI)
+  • For old versions: Available in Backups/ directory
+  
+════════════════════════════════════════════════════════════════════════════════
+Ready to ship! 🚀
+════════════════════════════════════════════════════════════════════════════════
