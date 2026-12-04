@@ -801,6 +801,10 @@ public partial class MainWindow : Window
             ReadersStatusText.Text =
                 $"Loaded from {dashboard.Database} on {server} at {DateTime.Now:HH:mm:ss}.{orphanNote}";
             await PingReaderRowsAsync();
+            if (!string.IsNullOrWhiteSpace(_readerNetworkSettings.EncryptedApiKey))
+            {
+                await CheckUnifiAsync();
+            }
         }
         catch (Exception exception)
         {
