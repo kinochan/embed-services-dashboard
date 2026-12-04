@@ -1,7 +1,7 @@
 {
-    "file":  "EMBED_Services_Dashboard.ps1",
-    "releaseTag":  "v2.26.6",
-    "version":  "2.26.6",
-    "exeAsset":  "EMBEDDashboard.exe",
-    "notes":  "Added monitored services and improved handling of service recovery and auto-start attempts."
+  "file": "EMBED_Services_Dashboard.ps1",
+  "releaseTag": "v2.26.7",
+  "version": "2.26.7",
+  "exeAsset": "EMBEDDashboard.exe",
+  "notes": "Fixed remote desktop connection to use current session without password prompt."
 }
