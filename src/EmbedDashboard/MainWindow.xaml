@@ -4,7 +4,7 @@
         Title="EMBED Services Dashboard - v2.26.7"
         Icon="pack://application:,,,/EmbedDashboard;component/dashboard.ico"
         Width="1400"
-        Height="1050"
+        Height="1020"
         MinWidth="760"
         MinHeight="480"
         Background="{DynamicResource WindowBackground}"
