@@ -6,13 +6,17 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Security;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using EmbedDashboard.Models;
 using EmbedDashboard.Services;
+using Microsoft.Win32;
 
 namespace EmbedDashboard;
 
@@ -20,6 +24,7 @@ public partial class MainWindow
 {
     private const int NetworkEventLimit = 10000;
     private readonly NetworkCollectionSettingsStore _networkCollectionSettingsStore;
+    private readonly NetworkEventHistoryStore _networkEventHistoryStore;
     private readonly ObservableCollection<UnifiLogEvent> _networkEvents = [];
     private HashSet<string> _networkReaderMacs = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> _networkReaderIps = new(StringComparer.OrdinalIgnoreCase);
@@ -35,7 +40,18 @@ public partial class MainWindow
     private int _networkMalformed;
     private int _networkEvicted;
     private string _networkListenerStatus = "Collection stopped.";
+    private bool _networkListenerError;
     private bool _networkSettingsLoaded;
+    private bool _networkHistoryInitialized;
+    private bool _networkHistoryAvailable;
+    private bool _networkHistoryEnabled;
+    private bool _networkHistoryDirty;
+    private int _networkHistoryRevision;
+    private int _networkPendingRevision;
+    private UnifiLogEvent[] _networkSavedEvents = [];
+    private Task<(UnifiLogEvent[] Events, Guid Version)>? _networkHistoryWrite;
+    private FileStream? _networkHistoryLease;
+    private Guid _networkHistoryVersion;
 
     private void InitializeNetworkDiagnostics()
     {
@@ -53,8 +69,13 @@ public partial class MainWindow
                    logEvent.RawCef.Contains(filter, StringComparison.OrdinalIgnoreCase);
         };
         NetworkTimelineGrid.ItemsSource = _networkEventView;
-        _networkTimer.Tick += (_, _) => UpdateNetworkDiagnostics();
+        _networkTimer.Tick += (_, _) =>
+        {
+            UpdateNetworkDiagnostics();
+            SaveNetworkHistoryInBackground();
+        };
         _networkTimer.Start();
+        InitializeNetworkHistory();
 
         try
         {
@@ -82,6 +103,279 @@ public partial class MainWindow
         finally
         {
             _networkSettingsLoaded = true;
+        }
+    }
+
+    private static bool IsNetworkHistoryError(Exception exception) =>
+        exception is IOException or InvalidDataException or UnauthorizedAccessException or SecurityException or
+            JsonException or ArgumentException or NotSupportedException;
+
+    private void InitializeNetworkHistory()
+    {
+        try
+        {
+            _networkHistoryLease = _networkEventHistoryStore.Acquire();
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            NetworkSaveHistory.IsEnabled = false;
+            NetworkClearHistoryButton.IsEnabled = false;
+            NetworkHistoryStatus.Text = $"Could not access event history: {exception.Message} Close any other dashboard using it, then reopen.";
+            _networkHistoryInitialized = true;
+            UpdateNetworkDiagnostics();
+            return;
+        }
+        try
+        {
+            var history = _networkEventHistoryStore.Load();
+            _networkHistoryVersion = history.Version;
+            var cutoff = DateTimeOffset.Now.AddHours(-24);
+            var retained = history.Events.Where(item => item.ReceivedAt >= cutoff)
+                .OrderByDescending(item => item.ReceivedAt).Take(NetworkEventLimit).ToArray();
+            if (retained.Length != history.Events.Count)
+                _networkHistoryVersion = _networkEventHistoryStore.Save(history.SaveHistory, retained);
+            _networkSavedEvents = retained;
+            foreach (var item in retained)
+                _networkEvents.Add(item);
+            _networkHistoryEnabled = history.SaveHistory;
+            NetworkSaveHistory.IsChecked = history.SaveHistory;
+            _networkHistoryAvailable = true;
+            NetworkHistoryStatus.Text = history.SaveHistory
+                ? $"Event history saving is on; {retained.Length} saved events loaded."
+                : $"Event history saving is off; {retained.Length} previously saved events loaded.";
+            if (!history.SaveHistory)
+                ReleaseNetworkHistoryLease();
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            ReleaseNetworkHistoryLease();
+            NetworkSaveHistory.IsEnabled = false;
+            NetworkHistoryStatus.Text = $"Could not load saved event history: {exception.Message} Clear history to reset it.";
+        }
+        finally
+        {
+            _networkHistoryInitialized = true;
+        }
+        UpdateNetworkDiagnostics();
+    }
+
+    private void ReleaseNetworkHistoryLease()
+    {
+        _networkHistoryLease?.Dispose();
+        _networkHistoryLease = null;
+    }
+
+    private void AcquireNetworkHistoryLease(bool checkVersion)
+    {
+        if (_networkHistoryLease is not null)
+            return;
+        var lease = _networkEventHistoryStore.Acquire();
+        try
+        {
+            if (checkVersion && _networkEventHistoryStore.Load().Version != _networkHistoryVersion)
+                throw new InvalidDataException("Event history changed in another dashboard. Reopen this dashboard before saving.");
+            _networkHistoryLease = lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+    }
+
+    private void MarkNetworkHistoryDirty()
+    {
+        _networkHistoryDirty = true;
+        _networkHistoryRevision++;
+    }
+
+    private bool CompleteNetworkHistoryWrite()
+    {
+        var task = _networkHistoryWrite;
+        if (task is null)
+            return true;
+        try
+        {
+            var result = task.GetAwaiter().GetResult();
+            _networkSavedEvents = result.Events;
+            _networkHistoryVersion = result.Version;
+            if (_networkHistoryRevision == _networkPendingRevision)
+                _networkHistoryDirty = false;
+            NetworkHistoryStatus.Text = _networkHistoryEnabled
+                ? "Event history saving is on."
+                : "Event history saving is off; previously saved events are kept.";
+            return true;
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            NetworkHistoryStatus.Text = $"Could not save event history: {exception.Message}";
+            return false;
+        }
+        finally
+        {
+            _networkHistoryWrite = null;
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+        }
+    }
+
+    private async void SaveNetworkHistoryInBackground()
+    {
+        if (!_networkHistoryAvailable || !_networkHistoryDirty || _networkHistoryWrite is not null)
+            return;
+        try
+        {
+            AcquireNetworkHistoryLease(checkVersion: true);
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            NetworkHistoryStatus.Text = $"Could not save event history: {exception.Message}";
+            return;
+        }
+        var snapshot = _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents;
+        var enabled = _networkHistoryEnabled;
+        _networkPendingRevision = _networkHistoryRevision;
+        var task = Task.Run(() =>
+        {
+            var version = _networkEventHistoryStore.Save(enabled, snapshot);
+            return (snapshot, version);
+        });
+        _networkHistoryWrite = task;
+        try
+        {
+            await task;
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            if (ReferenceEquals(_networkHistoryWrite, task))
+                CompleteNetworkHistoryWrite();
+            return;
+        }
+        if (ReferenceEquals(_networkHistoryWrite, task))
+            CompleteNetworkHistoryWrite();
+    }
+
+    private void NetworkSaveHistory_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_networkHistoryInitialized || !_networkHistoryAvailable)
+            return;
+        CompleteNetworkHistoryWrite();
+        var enabled = NetworkSaveHistory.IsChecked == true;
+        try
+        {
+            AcquireNetworkHistoryLease(checkVersion: true);
+            UpdateNetworkDiagnostics();
+            var snapshot = _networkEvents.ToArray();
+            _networkHistoryVersion = _networkEventHistoryStore.Save(enabled, snapshot);
+            _networkSavedEvents = snapshot;
+            _networkHistoryEnabled = enabled;
+            _networkHistoryDirty = false;
+            _networkHistoryRevision++;
+            NetworkHistoryStatus.Text = enabled
+                ? "Event history saving is on; updates are saved approximately every 10 seconds."
+                : "Event history saving is off; previously saved events are kept.";
+            if (!enabled)
+                ReleaseNetworkHistoryLease();
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+            _networkHistoryInitialized = false;
+            NetworkSaveHistory.IsChecked = _networkHistoryEnabled;
+            _networkHistoryInitialized = true;
+            NetworkHistoryStatus.Text = $"Could not change event history saving: {exception.Message}";
+        }
+    }
+
+    private bool FlushNetworkHistoryOnClose()
+    {
+        CompleteNetworkHistoryWrite();
+        if (!_networkHistoryAvailable || !_networkHistoryDirty)
+            return true;
+        try
+        {
+            AcquireNetworkHistoryLease(checkVersion: true);
+            _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled,
+                _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents);
+            _networkHistoryDirty = false;
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+            return true;
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+            NetworkHistoryStatus.Text = $"Could not save event history: {exception.Message}";
+            return MessageBox.Show(this,
+                $"Could not save the latest network event history: {exception.Message}\n\nClose anyway and lose unsaved changes?",
+                "Network event history", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+    }
+
+    private void NetworkExport_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export visible UniFi events",
+            Filter = "CSV files (*.csv)|*.csv",
+            DefaultExt = ".csv",
+            FileName = $"UniFi_Events_{DateTime.Now:yyyy-MM-dd}.csv"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        try
+        {
+            var events = NetworkTimelineGrid.Items.OfType<UnifiLogEvent>().ToArray();
+            NetworkEventHistoryStore.Export(dialog.FileName, events);
+            NetworkEventActionStatus.Text = $"Exported {events.Length} visible events to {dialog.FileName}.";
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            NetworkEventActionStatus.Text = $"Could not export events: {exception.Message}";
+            MessageBox.Show(this, NetworkEventActionStatus.Text, "Export UniFi events", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void NetworkClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Clear all retained and saved UniFi events, including events hidden by filters? Collection will continue.",
+                "Clear UniFi events", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            ClearNetworkHistory();
+    }
+
+    private void ClearNetworkHistory()
+    {
+        CompleteNetworkHistoryWrite();
+        try
+        {
+            AcquireNetworkHistoryLease(checkVersion: false);
+            _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled, []);
+            _networkEvents.Clear();
+            _networkSavedEvents = [];
+            _networkHistoryAvailable = true;
+            NetworkSaveHistory.IsEnabled = true;
+            _networkHistoryDirty = false;
+            _networkHistoryRevision++;
+            _networkMalformed = _networkEvicted = 0;
+            _networkCoverageStart = _networkCancellation is null ? null : DateTimeOffset.Now;
+            _networkCoverageEnd = null;
+            NetworkHistoryStatus.Text = _networkHistoryEnabled
+                ? "Event history saving is on."
+                : "Event history saving is off.";
+            NetworkEventActionStatus.Text = "All retained and saved UniFi events were cleared.";
+            UpdateNetworkDiagnostics();
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+        }
+        catch (Exception exception) when (IsNetworkHistoryError(exception))
+        {
+            if (!_networkHistoryEnabled)
+                ReleaseNetworkHistoryLease();
+            NetworkEventActionStatus.Text = $"Could not clear saved event history; retained events were not cleared: {exception.Message}";
+            MessageBox.Show(this, NetworkEventActionStatus.Text, "Clear UniFi events", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -193,6 +487,7 @@ public partial class MainWindow
                 out var bind, out var expectedSender, out var port))
         {
             _networkListenerStatus = "Enter a valid local bind IPv4, a unicast UniFi sender IPv4, and a UDP port from 1 to 65535.";
+            _networkListenerError = true;
             UpdateNetworkDiagnostics();
             return;
         }
@@ -205,6 +500,7 @@ public partial class MainWindow
         catch (SocketException exception)
         {
             _networkListenerStatus = $"Could not start UDP listener: {exception.Message}";
+            _networkListenerError = true;
             UpdateNetworkDiagnostics();
             return;
         }
@@ -215,12 +511,12 @@ public partial class MainWindow
         var cancellation = new CancellationTokenSource();
         _networkCancellation = cancellation;
         _networkSocket = socket;
-        _networkEvents.Clear();
         _networkMalformed = 0;
         _networkEvicted = 0;
         _networkCoverageStart = DateTimeOffset.Now;
         _networkCoverageEnd = null;
         _networkListenerStatus = $"Listening on {bind}:{port} for {expectedSender}.";
+        _networkListenerError = false;
         NetworkStartButton.IsEnabled = false;
         NetworkStopButton.IsEnabled = true;
         NetworkBindInput.IsEnabled = NetworkSenderInput.IsEnabled = NetworkPortInput.IsEnabled = false;
@@ -258,6 +554,8 @@ public partial class MainWindow
                 }
 
                 _networkEvents.Insert(0, logEvent);
+                if (_networkHistoryEnabled)
+                    MarkNetworkHistoryDirty();
                 if (_networkEvents.Count > NetworkEventLimit)
                 {
                     var removed = _networkEvents[^1];
@@ -266,7 +564,7 @@ public partial class MainWindow
                     if (removed.ReceivedAt > _networkCoverageStart)
                         _networkCoverageStart = removed.ReceivedAt;
                 }
-                if (IsReaderDisconnect(logEvent))
+                if (IsReaderDisconnect(logEvent) || IsReaderRoaming(logEvent) || IsApHealthEvent(logEvent))
                     UpdateNetworkDiagnostics();
             }
         }
@@ -278,13 +576,20 @@ public partial class MainWindow
         }
         catch (SocketException exception)
         {
-            _networkListenerStatus = $"Listener failed: {exception.Message}";
+            if (!cancellation.IsCancellationRequested)
+            {
+                _networkListenerStatus = $"Listener failed: {exception.Message}";
+                _networkListenerError = true;
+            }
         }
         finally
         {
             _networkCoverageEnd = DateTimeOffset.Now;
             if (cancellation.IsCancellationRequested)
+            {
                 _networkListenerStatus = "Collection stopped.";
+                _networkListenerError = false;
+            }
             socket.Dispose();
             cancellation.Dispose();
             _networkSocket = null;
@@ -296,7 +601,13 @@ public partial class MainWindow
         }
     }
 
-    private void NetworkStop_Click(object sender, RoutedEventArgs e) => StopNetworkDiagnostics();
+    private void NetworkStop_Click(object sender, RoutedEventArgs e)
+    {
+        StopNetworkDiagnostics();
+        _networkListenerStatus = "Collection stopped.";
+        _networkListenerError = false;
+        UpdateNetworkDiagnostics();
+    }
 
     private async void NetworkFirewall_Click(object sender, RoutedEventArgs e)
     {
@@ -341,7 +652,20 @@ public partial class MainWindow
     private static bool IsReaderDisconnect(UnifiLogEvent logEvent) =>
         logEvent.Name.Equals("WiFi Client Disconnected", StringComparison.OrdinalIgnoreCase);
 
-    private void UpdateReaderDisconnectWarnings(DateTimeOffset now, ReaderRow[] readers)
+    private static bool IsReaderRoaming(UnifiLogEvent logEvent) =>
+        logEvent.Name.Contains("roam", StringComparison.OrdinalIgnoreCase) &&
+        (logEvent.HasClientIdentity || logEvent.ClientMac.Length > 0 || logEvent.ClientIp.Length > 0);
+
+    private static bool IsApHealthEvent(UnifiLogEvent logEvent) =>
+        !logEvent.HasClientIdentity && logEvent.ClientMac.Length == 0 && logEvent.ClientIp.Length == 0 &&
+        (logEvent.Name.Contains("offline", StringComparison.OrdinalIgnoreCase) ||
+         logEvent.Name.Contains("online", StringComparison.OrdinalIgnoreCase) ||
+         logEvent.Name.Contains("disconnect", StringComparison.OrdinalIgnoreCase) ||
+         logEvent.Name.Contains("connected", StringComparison.OrdinalIgnoreCase) ||
+         logEvent.Name.Contains("uplink", StringComparison.OrdinalIgnoreCase));
+
+    private Dictionary<ReaderRow, List<UnifiLogEvent>> GetRecentReaderEvents(
+        DateTimeOffset now, ReaderRow[] readers, Func<UnifiLogEvent, bool> predicate)
     {
         var macGroups = readers.Select(reader => (Reader: reader, Mac: UnifiEventParser.NormalizeMac(reader.UnifiMac)))
             .Where(item => item.Mac.Length > 0)
@@ -352,11 +676,11 @@ public partial class MainWindow
             .GroupBy(reader => reader.Ip.Trim(), StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() == 1)
             .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
-        var counts = new Dictionary<ReaderRow, (int Count, UnifiLogEvent Latest)>();
+        var matchesByReader = new Dictionary<ReaderRow, List<UnifiLogEvent>>();
         var cutoff = now.AddMinutes(-5);
         foreach (var logEvent in _networkEvents)
         {
-            if (logEvent.ReceivedAt < cutoff || logEvent.ReceivedAt > now || !IsReaderDisconnect(logEvent))
+            if (logEvent.ReceivedAt < cutoff || logEvent.ReceivedAt > now || !predicate(logEvent))
                 continue;
 
             ReaderRow? reader = null;
@@ -371,20 +695,25 @@ public partial class MainWindow
 
             if (reader is null)
                 continue;
-            if (counts.TryGetValue(reader, out var existing))
-                counts[reader] = (existing.Count + 1,
-                    logEvent.ReceivedAt > existing.Latest.ReceivedAt ? logEvent : existing.Latest);
-            else
-                counts.Add(reader, (1, logEvent));
+            if (!matchesByReader.TryGetValue(reader, out var readerEvents))
+                matchesByReader.Add(reader, readerEvents = []);
+            readerEvents.Add(logEvent);
         }
+        return matchesByReader;
+    }
 
-        var warnings = counts.Where(item => item.Value.Count > 3)
-            .OrderByDescending(item => item.Value.Latest.ReceivedAt)
+    private void UpdateReaderDisconnectWarnings(DateTimeOffset now, ReaderRow[] readers)
+    {
+        var warnings = GetRecentReaderEvents(now, readers, IsReaderDisconnect)
+            .Where(item => item.Value.Count > 3)
+            .Select(item => (Reader: item.Key, Count: item.Value.Count,
+                Latest: item.Value.MaxBy(logEvent => logEvent.ReceivedAt)!))
+            .OrderByDescending(item => item.Latest.ReceivedAt)
             .Select(item =>
-                $"Reader {item.Key.ReaderId} ({item.Key.Description}, {item.Key.Ip}): " +
-                $"{item.Value.Count} disconnect events in 5 minutes; latest {item.Value.Latest.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz}; " +
-                $"AP: {(item.Value.Latest.AccessPoint.Length > 0 ? item.Value.Latest.AccessPoint : "not reported")}; " +
-                $"reason: {(item.Value.Latest.Reason.Length > 0 ? item.Value.Latest.Reason : "not reported")}.")
+                $"Reader {item.Reader.ReaderId} ({item.Reader.Description}, {item.Reader.Ip}): " +
+                $"{item.Count} disconnect events in 5 minutes; latest {item.Latest.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz}; " +
+                $"AP: {(item.Latest.AccessPoint.Length > 0 ? item.Latest.AccessPoint : "not reported")}; " +
+                $"reason: {(item.Latest.Reason.Length > 0 ? item.Latest.Reason : "not reported")}.")
             .ToArray();
         NetworkDisconnectWarnings.ItemsSource = warnings;
         NetworkDisconnectWarnings.Visibility = warnings.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -393,6 +722,71 @@ public partial class MainWindow
             : warnings.Length == 0
                 ? "Repeated reader disconnects: no reader has more than 3 observed disconnect events in the last 5 minutes."
                 : "Repeated reader disconnects: more than 3 observed events in the last 5 minutes:";
+    }
+
+    private void UpdateReaderRoamingWarnings(DateTimeOffset now, ReaderRow[] readers)
+    {
+        var warnings = GetRecentReaderEvents(now, readers, IsReaderRoaming)
+            .Where(item => item.Value.Count > 3)
+            .Select(item => (Reader: item.Key, Events: item.Value.OrderBy(logEvent => logEvent.ReceivedAt).ToArray()))
+            .OrderByDescending(item => item.Events[^1].ReceivedAt)
+            .Select(item =>
+            {
+                var latest = item.Events[^1];
+                var accessPoints = item.Events.Select(logEvent => logEvent.AccessPoint)
+                    .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                return $"Reader {item.Reader.ReaderId} ({item.Reader.Description}, {item.Reader.Ip}): " +
+                       $"{item.Events.Length} roaming-related events in 5 minutes; latest {latest.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz} " +
+                       $"({latest.Name}); APs reported: {(accessPoints.Length > 0 ? string.Join(", ", accessPoints) : "not reported")}.";
+            }).ToArray();
+        NetworkRoamingWarnings.ItemsSource = warnings;
+        NetworkRoamingWarnings.Visibility = warnings.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NetworkRoamingStatus.Text = readers.Length == 0
+            ? "Reader roaming: load Readers to analyze collected events."
+            : warnings.Length == 0
+                ? "Reader roaming: no reader has more than 3 roaming-related events in the last 5 minutes."
+                : "Reader roaming: more than 3 roaming-related events in the last 5 minutes:";
+    }
+
+    private void UpdateApHealthEvents(DateTimeOffset now, int hours)
+    {
+        var byIp = AccessPointRows.Where(ap => PingMonitorService.IsCanonicalIpv4(ap.Ip.Trim()))
+            .GroupBy(ap => ap.Ip.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single(), StringComparer.OrdinalIgnoreCase);
+        var byName = AccessPointRows
+            .SelectMany(ap => new[] { (Name: ap.Name.Trim(), Ap: ap), (Name: ap.Unifi?.Name.Trim() ?? "", Ap: ap) })
+            .Where(item => item.Name.Length > 0)
+            .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (group.Key, AccessPoints: group.Select(item => item.Ap).Distinct().ToArray()))
+            .Where(group => group.AccessPoints.Length == 1)
+            .ToDictionary(group => group.Key, group => group.AccessPoints[0], StringComparer.OrdinalIgnoreCase);
+        var matched = new List<(AccessPointRow Ap, UnifiLogEvent Event)>();
+        foreach (var logEvent in _networkEvents)
+        {
+            if (logEvent.ReceivedAt < _networkWindowStart || logEvent.ReceivedAt > now || !IsApHealthEvent(logEvent))
+                continue;
+            AccessPointRow? ap;
+            if (logEvent.DeviceIp.Length > 0)
+                byIp.TryGetValue(logEvent.DeviceIp, out ap);
+            else
+                byName.TryGetValue(logEvent.DeviceName, out ap);
+            if (ap is not null)
+                matched.Add((ap, logEvent));
+        }
+        var recent = matched.OrderByDescending(item => item.Event.ReceivedAt).Take(10)
+            .Select(item =>
+                $"{item.Event.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz} - {item.Ap.Name} ({item.Ap.Ip}): {item.Event.Name}" +
+                (item.Event.Reason.Length > 0 ? $"; reason: {item.Event.Reason}" : "") +
+                (item.Event.Message.Length > 0 ? $"; {item.Event.Message}" : ""))
+            .ToArray();
+        NetworkApHealthEvents.ItemsSource = recent;
+        NetworkApHealthEvents.Visibility = recent.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NetworkApHealthStatus.Text = AccessPointRows.Count == 0
+            ? "AP health events: add or load access points to analyze collected events."
+            : matched.Count == 0
+                ? $"AP health events: no matching events in the last {hours} hours; this does not establish current AP health."
+                : $"AP health events: showing {recent.Length} of {matched.Count} matching events in the last {hours} hours (newest first; not current state):";
     }
 
     private void UpdateNetworkDiagnostics()
@@ -408,9 +802,20 @@ public partial class MainWindow
         _networkWindowStart = now.AddHours(-hours);
         var retentionCutoff = now.AddHours(-24);
         while (_networkEvents.Count > 0 && _networkEvents[^1].ReceivedAt < retentionCutoff)
+        {
             _networkEvents.RemoveAt(_networkEvents.Count - 1);
+            if (_networkHistoryEnabled)
+                MarkNetworkHistoryDirty();
+        }
+        if (!_networkHistoryEnabled && _networkSavedEvents.Any(item => item.ReceivedAt < retentionCutoff))
+        {
+            _networkSavedEvents = _networkSavedEvents.Where(item => item.ReceivedAt >= retentionCutoff).ToArray();
+            MarkNetworkHistoryDirty();
+        }
         var readers = ReaderRows.Where(row => !string.IsNullOrWhiteSpace(row.ReaderId)).ToArray();
         UpdateReaderDisconnectWarnings(now, readers);
+        UpdateReaderRoamingWarnings(now, readers);
+        UpdateApHealthEvents(now, hours);
         if (NetworkListedDevicesOnly.IsChecked == true)
         {
             _networkReaderMacs = readers.Select(row => UnifiEventParser.NormalizeMac(row.UnifiMac))
@@ -443,13 +848,21 @@ public partial class MainWindow
         _networkEventView?.Refresh();
 
         var coverage = _networkCoverageStart is null
-            ? "No collection coverage."
-            : $"Collection coverage from {_networkCoverageStart.Value:yyyy-MM-dd HH:mm:ss zzz}" +
+            ? "No current collection coverage."
+            : $"Current collection coverage from {_networkCoverageStart.Value:yyyy-MM-dd HH:mm:ss zzz}" +
               (_networkCoverageEnd is null ? " to now." : $" to {_networkCoverageEnd.Value:yyyy-MM-dd HH:mm:ss zzz}.");
-        NetworkCollectionStatus.Text =
+        var details =
             $"{_networkListenerStatus} {coverage} Showing the last {hours} hours; " +
             $"{_networkEvents.Count} events retained for up to 24 hours; " +
             $"{_networkMalformed} malformed/unsupported messages; {_networkEvicted} evicted by the 10,000-event limit. " +
-            "Events are observed, not guaranteed complete; restarting collection clears this history.";
+            "A listening socket does not guarantee packets are arriving. Events are not guaranteed complete; retained history may contain collection gaps.";
+        var listening = _networkCancellation is { IsCancellationRequested: false };
+        NetworkCollectionLight.SetResourceReference(Shape.FillProperty, listening ? "RunningColor" : "StoppedColor");
+        NetworkCollectionState.Text = listening ? "Listening" : "Stopped";
+        NetworkCollectionDetails.Text = details;
+        AutomationProperties.SetName(NetworkCollectionIndicator, $"Log collection: {NetworkCollectionState.Text}");
+        AutomationProperties.SetHelpText(NetworkCollectionIndicator, details);
+        NetworkCollectionStatus.Text = _networkListenerStatus;
+        NetworkCollectionStatus.Visibility = _networkListenerError ? Visibility.Visible : Visibility.Collapsed;
     }
 }

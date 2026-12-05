@@ -1178,6 +1178,15 @@
             </TabItem>
 
             <TabItem Header="Network Diagnostics">
+                <TabItem.Resources>
+                    <Style x:Key="NetworkOptionalStatusStyle" TargetType="{x:Type TextBlock}">
+                        <Style.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </TabItem.Resources>
                 <Grid Margin="10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -1196,9 +1205,17 @@
                                 <TextBox x:Name="NetworkPortInput" Text="5514" Width="65" Margin="0,0,10,4" />
                                 <Button x:Name="NetworkStartButton" Content="Start log collection" Click="NetworkStart_Click" Margin="0,0,6,4" />
                                 <Button x:Name="NetworkStopButton" Content="Stop" Click="NetworkStop_Click" IsEnabled="False" Margin="0,0,6,4" />
-                                <Button x:Name="NetworkFirewallButton" Content="Allow UniFi UDP in Firewall"
-                                        ToolTip="After confirmation, allow the configured sender and UDP port through Windows Firewall."
-                                        Click="NetworkFirewall_Click" Margin="0,0,0,4" />
+                                <StackPanel x:Name="NetworkCollectionIndicator" Orientation="Horizontal" Focusable="True"
+                                            VerticalAlignment="Center" Margin="0,0,10,4">
+                                    <StackPanel.ToolTip>
+                                        <ToolTip MaxWidth="440">
+                                            <TextBlock x:Name="NetworkCollectionDetails" TextWrapping="Wrap" />
+                                        </ToolTip>
+                                    </StackPanel.ToolTip>
+                                    <Ellipse x:Name="NetworkCollectionLight" Width="12" Height="12"
+                                             Fill="{DynamicResource StoppedColor}" Margin="0,0,5,0" />
+                                    <TextBlock x:Name="NetworkCollectionState" Text="Stopped" VerticalAlignment="Center" />
+                                </StackPanel>
                             </WrapPanel>
                             <WrapPanel Margin="0,4,0,0">
                                 <CheckBox x:Name="NetworkAutoStart" Content="Start collection when dashboard opens"
@@ -1206,12 +1223,25 @@
                                           Checked="NetworkAutoStart_Changed" Unchecked="NetworkAutoStart_Changed" />
                                 <Button x:Name="NetworkSaveSettingsButton" Content="Save collection settings"
                                         Click="NetworkSaveSettings_Click" Margin="0,0,0,4" />
+                                <CheckBox x:Name="NetworkSaveHistory" Content="Save event history"
+                                          VerticalAlignment="Center" Margin="12,0,0,4"
+                                          ToolTip="Save retained events unencrypted for this Windows user."
+                                          Checked="NetworkSaveHistory_Changed" Unchecked="NetworkSaveHistory_Changed" />
+                                <Button x:Name="NetworkFirewallButton" Content="Allow UniFi UDP in Firewall"
+                                        ToolTip="After confirmation, allow the configured sender and UDP port through Windows Firewall."
+                                        Click="NetworkFirewall_Click" Margin="12,0,0,4" />
                             </WrapPanel>
                             <TextBlock x:Name="NetworkCollectionStatus" Text="Collection stopped. Configure UniFi to send CEF syslog to this PC and port."
-                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                                       Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource StoppedColor}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkSettingsStatus" Text="Enter collection settings and save them to enable automatic startup."
                                        TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkHistoryStatus" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkEventActionStatus" TextWrapping="Wrap"
+                                       Style="{StaticResource NetworkOptionalStatusStyle}"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkFirewallStatus" TextWrapping="Wrap"
+                                       Style="{StaticResource NetworkOptionalStatusStyle}"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkDeviceFilterStatus" Visibility="Collapsed" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
@@ -1226,7 +1256,25 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <TextBlock Text="Events use receipt time; UDP can lose or spoof messages. History is kept in memory only while this app is open."
+                            <TextBlock x:Name="NetworkRoamingStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Margin="0,6,0,0" />
+                            <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="NetworkRoamingWarnings" Visibility="Collapsed">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock x:Name="NetworkApHealthStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Margin="0,6,0,0" />
+                            <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="NetworkApHealthEvents" Visibility="Collapsed">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock Text="Events use receipt time; UDP can lose or spoof messages. Saved history and exports can contain sensitive network details."
                                        TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
@@ -1245,6 +1293,8 @@
                                   Margin="16,0,0,0" VerticalAlignment="Center"
                                   ToolTip="Show matching reader and AP device events; other clients on listed APs are excluded."
                                   Checked="NetworkListedDevicesOnly_Changed" Unchecked="NetworkListedDevicesOnly_Changed" />
+                        <Button Content="Export visible events" Click="NetworkExport_Click" Margin="16,0,6,0" />
+                        <Button x:Name="NetworkClearHistoryButton" Content="Clear all events" Click="NetworkClear_Click" />
                     </WrapPanel>
                     <Grid Grid.Row="2" Margin="0,10,0,0">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>

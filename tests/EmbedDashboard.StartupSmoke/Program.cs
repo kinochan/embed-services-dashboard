@@ -29,7 +29,9 @@ internal static class Program
         application.InitializeComponent();
         var networkSettingsPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-network-{Guid.NewGuid():N}.json");
         var networkSettingsStore = new NetworkCollectionSettingsStore(networkSettingsPath);
-        var window = new MainWindow(new ServiceMonitoringSettingsStore(), networkSettingsStore);
+        var networkHistoryPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-events-{Guid.NewGuid():N}.json");
+        var networkHistoryStore = new NetworkEventHistoryStore(networkHistoryPath);
+        var window = new MainWindow(new ServiceMonitoringSettingsStore(), networkSettingsStore, networkHistoryStore);
 
         if (args.Length == 2 && args[0] == "--service-resources-live")
         {
@@ -84,7 +86,7 @@ internal static class Program
         {
             try
             {
-                CheckNetworkDiagnostics(window, networkSettingsStore, networkSettingsPath);
+                CheckNetworkDiagnostics(window, networkSettingsStore, networkSettingsPath, networkHistoryStore, networkHistoryPath);
                 Console.WriteLine("Network diagnostics listener smoke test passed.");
             }
             finally
@@ -92,6 +94,8 @@ internal static class Program
                 window.Close();
                 application.Shutdown();
                 File.Delete(networkSettingsPath);
+                File.Delete(networkHistoryPath);
+                File.Delete(networkHistoryPath + ".lock");
             }
             return;
         }
@@ -104,7 +108,8 @@ internal static class Program
             return;
         }
 
-        static void CheckNetworkDiagnostics(MainWindow window, NetworkCollectionSettingsStore settingsStore, string settingsPath)
+        static void CheckNetworkDiagnostics(MainWindow window, NetworkCollectionSettingsStore settingsStore, string settingsPath,
+            NetworkEventHistoryStore historyStore, string historyPath)
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             var tabs = (TabControl)window.FindName("DashboardTabs");
@@ -127,6 +132,17 @@ internal static class Program
             var firewallStatus = (TextBlock)window.FindName("NetworkFirewallStatus");
             var timeline = (DataGrid)window.FindName("NetworkTimelineGrid");
             var status = (TextBlock)window.FindName("NetworkCollectionStatus");
+            var indicator = (StackPanel)window.FindName("NetworkCollectionIndicator");
+            var light = (System.Windows.Shapes.Ellipse)window.FindName("NetworkCollectionLight");
+            var state = (TextBlock)window.FindName("NetworkCollectionState");
+            var collectionDetails = (TextBlock)window.FindName("NetworkCollectionDetails");
+            if (state.Text != "Stopped" || status.Visibility != Visibility.Collapsed ||
+                !collectionDetails.Text.Contains("No current collection coverage") ||
+                System.Windows.Automation.AutomationProperties.GetName(indicator) != "Log collection: Stopped")
+                throw new InvalidOperationException("Stopped collection must show an accessible red indicator and retain details.");
+            AssertBrush(light.Fill, "StoppedColor", "Stopped collection indicator");
+            if (firewallStatus.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Empty optional status messages should not occupy space.");
             using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
             var port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
             probe.Close();
@@ -136,11 +152,27 @@ internal static class Program
             firewall.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!firewallStatus.Text.Contains("unicast"))
                 throw new InvalidOperationException("Invalid firewall inputs must be rejected before confirmation.");
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (state.Text != "Stopped" || status.Visibility != Visibility.Visible ||
+                !status.Text.Contains("valid local bind IPv4"))
+                throw new InvalidOperationException("Invalid collection settings must remain visibly reported.");
             sender.Text = "127.0.0.2";
             portInput.Text = port.ToString();
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!stop.IsEnabled)
                 throw new InvalidOperationException($"Could not start test listener: {status.Text}");
+            if (state.Text != "Listening" || status.Visibility != Visibility.Collapsed ||
+                !collectionDetails.Text.Contains("not guarantee packets are arriving") ||
+                System.Windows.Automation.AutomationProperties.GetName(indicator) != "Log collection: Listening" ||
+                !System.Windows.Automation.AutomationProperties.GetHelpText(indicator).Contains("retained"))
+                throw new InvalidOperationException("Listening indicator must expose collection details and packet-delivery limitations.");
+            var initialTheme = (DashboardTheme)((ComboBox)window.FindName("ThemeSelector")).SelectedIndex;
+            foreach (var theme in new[] { DashboardTheme.Light, DashboardTheme.Dark })
+            {
+                ThemeManager.Apply(Application.Current, theme);
+                AssertBrush(light.Fill, "RunningColor", "Listening collection indicator");
+            }
+            ThemeManager.Apply(Application.Current, initialTheme);
 
             using var client = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
             const string message = "CEF:0|Ubiquiti|UniFi Network|9.3|401|WiFi Client Disconnected|2|UNIFIclientMac=0a:be:db:c8:0d:81 msg=Reader disconnected";
@@ -153,6 +185,9 @@ internal static class Program
             PumpDispatcher(TimeSpan.FromMilliseconds(150));
             if (!start.IsEnabled)
                 throw new InvalidOperationException("Listener did not stop.");
+            if (state.Text != "Stopped" || status.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Stopping collection must restore the compact stopped indicator.");
+            AssertBrush(light.Fill, "StoppedColor", "Stopped collection indicator");
 
             sender.Text = "127.0.0.1";
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -229,6 +264,11 @@ internal static class Program
             var unidentifiedEvent = AddEvent("Other Event", "msg=No device identifier");
             var listedOnly = (CheckBox)window.FindName("NetworkListedDevicesOnly");
             listedOnly.IsChecked = true;
+            if (((TextBlock)window.FindName("NetworkDeviceFilterStatus")).Visibility != Visibility.Visible ||
+                ((TextBlock)window.FindName("NetworkDisconnectStatus")).Visibility != Visibility.Visible ||
+                ((TextBlock)window.FindName("NetworkRoamingStatus")).Visibility != Visibility.Visible ||
+                ((TextBlock)window.FindName("NetworkApHealthStatus")).Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Device filter and diagnostic insights must remain visible.");
             if (!timeline.Items.Contains(receivedEvent) || !timeline.Items.Contains(fallbackEvent) ||
                 !timeline.Items.Contains(apEvent) || !timeline.Items.Contains(apNameEvent) ||
                 timeline.Items.Contains(conflictingEvent) || timeline.Items.Contains(otherClientEvent) ||
@@ -308,6 +348,95 @@ internal static class Program
             RefreshAnalysis();
             if (warningList.Items.Count != 0)
                 throw new InvalidOperationException("Warnings must clear when recent disconnects are no longer retained.");
+
+            var roamingWarnings = (ItemsControl)window.FindName("NetworkRoamingWarnings");
+            var roamingStatus = (TextBlock)window.FindName("NetworkRoamingStatus");
+            var roamBytes = Encoding.UTF8.GetBytes(
+                "CEF:0|Ubiquiti|UniFi Network|9.3|402|WiFi Client Roamed|2|UNIFIclientMac=0a:be:db:c8:0d:81 UNIFIconnectedToDeviceName=Lobby AP");
+            for (var index = 0; index < 3; index++)
+                client.Send(roamBytes, roamBytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(200));
+            if (roamingWarnings.Items.Count != 0 || !roamingStatus.Text.Contains("no reader"))
+                throw new InvalidOperationException("Three roaming events must not trigger a warning.");
+            client.Send(roamBytes, roamBytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(200));
+            if (roamingWarnings.Items.Count != 1 ||
+                !roamingWarnings.Items.Cast<string>().Single().Contains("4 roaming-related events") ||
+                !roamingWarnings.Items.Cast<string>().Single().Contains("Lobby AP"))
+                throw new InvalidOperationException("Four received roaming events must identify the reader and reported AP.");
+            window.ReaderRows.Add(duplicateMac);
+            RefreshAnalysis();
+            if (roamingWarnings.Items.Count != 0)
+                throw new InvalidOperationException("Ambiguous reader MACs must not produce roaming warnings.");
+            window.ReaderRows.Remove(duplicateMac);
+            foreach (var item in events.Where(item => item.Name.Contains("Roamed", StringComparison.OrdinalIgnoreCase)).ToArray())
+                events.Remove(item);
+            AddAnalysisEvent(analysisNow.AddMinutes(-5).AddSeconds(-1), "WiFi Client Roamed",
+                knownReader.UnifiMac, knownReader.Ip);
+            for (var index = 0; index < 3; index++)
+                AddAnalysisEvent(analysisNow.AddSeconds(-index), "WiFi Client Roamed",
+                    knownReader.UnifiMac, knownReader.Ip);
+            AddAnalysisEvent(analysisNow, "WiFi Client Roamed", "02:00:00:00:00:03", knownReader.Ip);
+            RefreshAnalysis();
+            if (roamingWarnings.Items.Count != 0)
+                throw new InvalidOperationException("Expired or conflicting roaming events must not count toward the threshold.");
+            for (var index = 0; index < 4; index++)
+                AddAnalysisEvent(analysisNow.AddSeconds(-index), "WiFi Client Roamed", "", fallbackReader.Ip);
+            filter.Text = "not in event";
+            RefreshAnalysis();
+            if (roamingWarnings.Items.Count != 1 ||
+                !roamingWarnings.Items.Cast<string>().Single().Contains("Reader filter2"))
+                throw new InvalidOperationException("Roaming must match a unique reader IP independently of timeline search.");
+            filter.Clear();
+            foreach (var item in analysisEvents)
+                events.Remove(item);
+
+            var apInsights = (ItemsControl)window.FindName("NetworkApHealthEvents");
+            var apBytes = Encoding.UTF8.GetBytes(
+                "CEF:0|Ubiquiti|UniFi Network|9.3|403|AP Offline|2|UNIFIdeviceIp=198.18.6.3 msg=Power lost");
+            client.Send(apBytes, apBytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(200));
+            if (apInsights.Items.Count != 1 || !apInsights.Items.Cast<string>().Single().Contains("AP Offline"))
+                throw new InvalidOperationException("Received AP health events must immediately update the insights.");
+            foreach (var item in events.Where(item => item.RawCef.Contains("|AP Offline|", StringComparison.Ordinal)).ToArray())
+                events.Remove(item);
+            var apOffline = AddEvent("AP Offline", "UNIFIdeviceIp=198.18.6.3 UNIFIdeviceName=Filter Test AP msg=Power lost");
+            var apRecovery = AddEvent("AP Online", "UNIFIdeviceName=Filter Test AP");
+            var apUplink = AddEvent("AP Uplink Changed", "UNIFIdeviceIp=198.18.6.3 reason=Link changed");
+            var otherAp = AddEvent("AP Offline", "UNIFIdeviceIp=198.18.6.7 UNIFIdeviceName=Filter Test AP");
+            var clientEvent = AddEvent("WiFi Client Disconnected", "UNIFIclientMac=02:00:00:00:00:04 UNIFIdeviceIp=198.18.6.3");
+            var oldAp = new UnifiLogEvent(analysisNow.AddHours(-4), "AP Offline", "", "", "", "", "",
+                DeviceIp: listedAp.Ip);
+            events.Insert(0, oldAp);
+            var windowFilter = (ComboBox)window.FindName("NetworkEventWindow");
+            windowFilter.SelectedIndex = 0;
+            filter.Text = "not in event";
+            RefreshAnalysis();
+            var apMessages = apInsights.Items.Cast<string>().ToArray();
+            if (apMessages.Length != 3 || !apMessages.Any(value => value.Contains("AP Offline") && value.Contains("Power lost")) ||
+                !apMessages.Any(value => value.Contains("AP Online")) ||
+                !apMessages.Any(value => value.Contains("AP Uplink Changed") && value.Contains("Link changed")))
+                throw new InvalidOperationException("AP insights must include only matching device events in the selected window.");
+            window.ReaderRows.Add(duplicateMac);
+            window.AccessPointRows.Add(duplicateAp);
+            RefreshAnalysis();
+            if (apInsights.Items.Count != 2 || apInsights.Items.Cast<string>().Any(value => value.Contains("AP Online")))
+                throw new InvalidOperationException("Ambiguous AP names must not match without an IP.");
+            window.ReaderRows.Remove(duplicateMac);
+            window.AccessPointRows.Remove(duplicateAp);
+            windowFilter.SelectedIndex = 1;
+            RefreshAnalysis();
+            if (apInsights.Items.Count != 4)
+                throw new InvalidOperationException("AP insights must follow the selected time window.");
+            var extraApEvents = Enumerable.Range(0, 10)
+                .Select(_ => AddEvent("AP Uplink Changed", "UNIFIdeviceIp=198.18.6.3")).ToArray();
+            RefreshAnalysis();
+            if (apInsights.Items.Count != 10 ||
+                !((TextBlock)window.FindName("NetworkApHealthStatus")).Text.Contains("showing 10 of 14"))
+                throw new InvalidOperationException("AP insights must show at most the 10 latest matching events.");
+            filter.Clear();
+            foreach (var item in new[] { apOffline, apRecovery, apUplink, otherAp, clientEvent, oldAp }.Concat(extraApEvents))
+                events.Remove(item);
             window.ReaderRows.Remove(knownReader);
             window.ReaderRows.Remove(fallbackReader);
             window.AccessPointRows.Remove(listedAp);
@@ -361,7 +490,7 @@ internal static class Program
             if (!settingsStatus.Text.Contains("valid") || settingsStore.Load()?.SenderAddress != "127.0.0.1")
                 throw new InvalidOperationException("Invalid settings must be rejected without overwriting saved settings.");
 
-            var restarted = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            var restarted = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
             try
             {
                 restarted.Show();
@@ -385,7 +514,7 @@ internal static class Program
             }
             finally { restarted.Close(); }
 
-            var disabled = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            var disabled = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
             try
             {
                 disabled.Show();
@@ -398,7 +527,7 @@ internal static class Program
             }
             finally { disabled.Close(); }
 
-            var closing = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            var closing = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
             closing.Show();
             PumpDispatcher(TimeSpan.FromMilliseconds(150));
             if (!((Button)closing.FindName("NetworkStopButton")).IsEnabled)
@@ -407,7 +536,7 @@ internal static class Program
             PumpDispatcher(TimeSpan.FromMilliseconds(150));
             using (var occupied = new UdpClient(new IPEndPoint(IPAddress.Loopback, port)))
             {
-                var failed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+                var failed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
                 try
                 {
                     failed.Show();
@@ -415,6 +544,8 @@ internal static class Program
                     typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
                         .Invoke(failed, null);
                     if (!((TextBlock)failed.FindName("NetworkCollectionStatus")).Text.Contains("Could not start UDP listener") ||
+                        ((TextBlock)failed.FindName("NetworkCollectionStatus")).Visibility != Visibility.Visible ||
+                        ((TextBlock)failed.FindName("NetworkCollectionState")).Text != "Stopped" ||
                         !((Button)failed.FindName("NetworkStartButton")).IsEnabled)
                         throw new InvalidOperationException("Automatic listener bind failures must be reported.");
                 }
@@ -422,7 +553,7 @@ internal static class Program
             }
 
             File.WriteAllText(settingsPath, "{\"BindAddress\":\"invalid\",\"SenderAddress\":\"127.0.0.1\",\"Port\":5514,\"AutoStart\":true}");
-            var invalid = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            var invalid = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
             try
             {
                 invalid.Show();
@@ -434,7 +565,7 @@ internal static class Program
             finally { invalid.Close(); }
 
             File.WriteAllText(settingsPath, "{ malformed");
-            var malformed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            var malformed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
             try
             {
                 if (!((TextBlock)malformed.FindName("NetworkSettingsStatus")).Text.Contains("Could not load") ||
@@ -444,7 +575,7 @@ internal static class Program
             finally { malformed.Close(); }
 
             var unwritable = new MainWindow(new ServiceMonitoringSettingsStore(),
-                new NetworkCollectionSettingsStore(Path.GetTempPath()));
+                new NetworkCollectionSettingsStore(Path.GetTempPath()), historyStore);
             try
             {
                 ((TextBox)unwritable.FindName("NetworkBindInput")).Text = "127.0.0.1";
@@ -455,6 +586,218 @@ internal static class Program
                     throw new InvalidOperationException("Settings save failures must be reported.");
             }
             finally { unwritable.Close(); }
+
+            var clearHistory = typeof(MainWindow).GetMethod("ClearNetworkHistory", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            clearHistory.Invoke(window, null);
+            var saveHistory = (CheckBox)window.FindName("NetworkSaveHistory");
+            if (saveHistory.IsChecked == true || events.Count != 0 || historyStore.Load().Events.Count != 0)
+                throw new InvalidOperationException("History saving must default off and clearing must remove retained events.");
+            saveHistory.IsChecked = true;
+            if (historyStore.Load().SaveHistory != true)
+                throw new InvalidOperationException("Enabling history saving must persist the preference.");
+            sender.Text = "127.0.0.1";
+            autoStart.IsChecked = false;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(200));
+            if (events.Count != 1)
+                throw new InvalidOperationException("Could not receive an event for history persistence.");
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (events.Count != 1)
+                throw new InvalidOperationException("Restarting collection must retain events.");
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            typeof(MainWindow).GetMethod("SaveNetworkHistoryInBackground", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            PumpDispatcher(TimeSpan.FromMilliseconds(500));
+            if (historyStore.Load().Events is not [var persisted] || persisted.RawCef != message)
+                throw new InvalidOperationException("Received CEF events must be saved with their full original text.");
+
+            var csvPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-export-{Guid.NewGuid():N}.csv");
+            try
+            {
+                var csvEvent = new UnifiLogEvent(DateTimeOffset.Now, "CSV test", "", "", "", "=1+2",
+                    "comma, \"quotes\"\nnext line", "CEF:0|test");
+                var hiddenEvent = new UnifiLogEvent(DateTimeOffset.Now, "hidden", "", "", "", "", "", "");
+                events.Insert(0, csvEvent);
+                events.Insert(0, hiddenEvent);
+                filter.Text = "CSV test";
+                NetworkEventHistoryStore.Export(csvPath, timeline.Items.OfType<UnifiLogEvent>());
+                using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(csvPath)
+                {
+                    TextFieldType = Microsoft.VisualBasic.FileIO.FieldType.Delimited,
+                    HasFieldsEnclosedInQuotes = true
+                };
+                parser.SetDelimiters(",");
+                var header = parser.ReadFields();
+                var row = parser.ReadFields();
+                if (header?.Length != 8 || row?.Length != 8 || row[1] != "CSV test" ||
+                    row[5] != "'=1+2" || row[6] != "comma, \"quotes\"\nnext line" ||
+                    row[7] != "CEF:0|test" || !parser.EndOfData)
+                    throw new InvalidOperationException("CSV export must include only visible events and safely escape fields.");
+                filter.Clear();
+                events.Remove(csvEvent);
+                events.Remove(hiddenEvent);
+            }
+            finally { File.Delete(csvPath); }
+
+            saveHistory.IsChecked = false;
+            if (historyStore.Load() is not { SaveHistory: false, Events.Count: 1 })
+                throw new InvalidOperationException("Disabling saving must keep previously saved events.");
+            var restored = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+            try
+            {
+                restored.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                if (((CheckBox)restored.FindName("NetworkSaveHistory")).IsChecked == true ||
+                    ((DataGrid)restored.FindName("NetworkTimelineGrid")).Items.Count != 1)
+                    throw new InvalidOperationException("Previously saved events must load even when saving is off.");
+                ((CheckBox)restored.FindName("NetworkSaveHistory")).IsChecked = true;
+                var concurrent = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+                try
+                {
+                    if (((CheckBox)concurrent.FindName("NetworkSaveHistory")).IsEnabled ||
+                        ((Button)concurrent.FindName("NetworkClearHistoryButton")).IsEnabled ||
+                        !((TextBlock)concurrent.FindName("NetworkHistoryStatus")).Text.Contains("Could not access"))
+                        throw new InvalidOperationException("Another dashboard must not overwrite an active history writer.");
+                }
+                finally { concurrent.Close(); }
+                ((Button)restored.FindName("NetworkStartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+                PumpDispatcher(TimeSpan.FromMilliseconds(200));
+            }
+            finally { restored.Close(); }
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (historyStore.Load() is not { SaveHistory: true, Events.Count: 2 })
+                throw new InvalidOperationException("Normal shutdown must flush newly received events.");
+            saveHistory.IsChecked = true;
+            if (saveHistory.IsChecked == true ||
+                !((TextBlock)window.FindName("NetworkHistoryStatus")).Text.Contains("changed in another dashboard") ||
+                historyStore.Load().Events.Count != 2)
+                throw new InvalidOperationException("A stale dashboard must not overwrite newer saved history.");
+
+            var savingOff = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+            try
+            {
+                savingOff.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                ((CheckBox)savingOff.FindName("NetworkSaveHistory")).IsChecked = false;
+                ((Button)savingOff.FindName("NetworkStartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+                PumpDispatcher(TimeSpan.FromMilliseconds(200));
+                if (((DataGrid)savingOff.FindName("NetworkTimelineGrid")).Items.Count != 3)
+                    throw new InvalidOperationException("Collection must continue after saving is disabled.");
+            }
+            finally { savingOff.Close(); }
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (historyStore.Load() is not { SaveHistory: false, Events.Count: 2 })
+                throw new InvalidOperationException("Events received after disabling saving must not be written to disk.");
+
+            var cleared = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+            try
+            {
+                cleared.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                ((Button)cleared.FindName("NetworkStartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ((TextBox)cleared.FindName("NetworkEventFilter")).Text = "hidden by filter";
+                clearHistory.Invoke(cleared, null);
+                var clearedEvents = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
+                    .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cleared)!;
+                if (clearedEvents.Count != 0 || historyStore.Load().Events.Count != 0 ||
+                    !((Button)cleared.FindName("NetworkStopButton")).IsEnabled)
+                    throw new InvalidOperationException("Clear must remove all saved and retained events even when filtered.");
+                client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+                PumpDispatcher(TimeSpan.FromMilliseconds(200));
+                if (clearedEvents.Count != 1)
+                    throw new InvalidOperationException("Collection must continue after clearing history.");
+                clearHistory.Invoke(cleared, null);
+                ((Button)cleared.FindName("NetworkStopButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                ((CheckBox)cleared.FindName("NetworkSaveHistory")).IsChecked = true;
+                clearedEvents.Add(new UnifiLogEvent(DateTimeOffset.Now, "pending", "", "", "", "", "", ""));
+                typeof(MainWindow).GetMethod("MarkNetworkHistoryDirty", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(cleared, null);
+                typeof(MainWindow).GetMethod("SaveNetworkHistoryInBackground", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(cleared, null);
+                clearHistory.Invoke(cleared, null);
+                PumpDispatcher(TimeSpan.FromMilliseconds(200));
+                if (clearedEvents.Count != 0 || historyStore.Load().Events.Count != 0)
+                    throw new InvalidOperationException("A pending history save must not restore cleared events.");
+            }
+            finally { cleared.Close(); }
+
+            var retentionEvents = Enumerable.Range(0, 10002)
+                .Select(index => new UnifiLogEvent(DateTimeOffset.Now.AddMilliseconds(-index),
+                    $"event {index}", "", "", "", "", "", "CEF:0|test")).ToList();
+            retentionEvents.Add(new UnifiLogEvent(DateTimeOffset.Now.AddHours(-25), "expired", "", "", "", "", "", ""));
+            historyStore.Save(false, retentionEvents);
+            var retention = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+            try
+            {
+                var loaded = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
+                    .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(retention)!;
+                if (loaded.Count != 10000 || historyStore.Load().Events.Count != 10000 ||
+                    loaded.Any(item => item.Name == "expired"))
+                    throw new InvalidOperationException("Saved history must enforce both the 24-hour and 10,000-event limits.");
+            }
+            finally { retention.Close(); }
+
+            File.WriteAllText(historyPath, "{ malformed");
+            var damagedHistory = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
+            try
+            {
+                if (!((TextBlock)damagedHistory.FindName("NetworkHistoryStatus")).Text.Contains("Could not load") ||
+                    ((CheckBox)damagedHistory.FindName("NetworkSaveHistory")).IsEnabled ||
+                    File.ReadAllText(historyPath) != "{ malformed")
+                    throw new InvalidOperationException("Malformed history must be reported and preserved until explicitly cleared.");
+                clearHistory.Invoke(damagedHistory, null);
+                if (!((CheckBox)damagedHistory.FindName("NetworkSaveHistory")).IsEnabled ||
+                    historyStore.Load().Events.Count != 0)
+                    throw new InvalidOperationException("Clearing damaged history must reset the history store.");
+            }
+            finally { damagedHistory.Close(); }
+
+            var badHistoryPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-bad-events-{Guid.NewGuid():N}");
+            var badHistory = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore,
+                new NetworkEventHistoryStore(badHistoryPath));
+            try
+            {
+                Directory.CreateDirectory(badHistoryPath);
+                var toggle = (CheckBox)badHistory.FindName("NetworkSaveHistory");
+                toggle.IsChecked = true;
+                if (toggle.IsChecked == true ||
+                    !((TextBlock)badHistory.FindName("NetworkHistoryStatus")).Text.Contains("Could not change"))
+                    throw new InvalidOperationException("A failed history write must be reported and leave saving disabled.");
+                Directory.Delete(badHistoryPath);
+                toggle.IsChecked = true;
+                if (toggle.IsChecked != true)
+                    throw new InvalidOperationException("History saving must be retryable after a write failure.");
+                File.Delete(badHistoryPath);
+                Directory.CreateDirectory(badHistoryPath);
+                var badEvents = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
+                    .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(badHistory)!;
+                badEvents.Add(new UnifiLogEvent(DateTimeOffset.Now, "test", "", "", "", "", "", ""));
+                typeof(MainWindow).GetMethod("MarkNetworkHistoryDirty", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(badHistory, null);
+                typeof(MainWindow).GetMethod("SaveNetworkHistoryInBackground", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(badHistory, null);
+                PumpDispatcher(TimeSpan.FromMilliseconds(500));
+                if (!((TextBlock)badHistory.FindName("NetworkHistoryStatus")).Text.Contains("Could not save"))
+                    throw new InvalidOperationException("Background history save failures must be reported.");
+                Directory.Delete(badHistoryPath);
+                toggle.IsChecked = false;
+            }
+            finally
+            {
+                badHistory.Close();
+                if (Directory.Exists(badHistoryPath))
+                    Directory.Delete(badHistoryPath);
+                File.Delete(badHistoryPath);
+                File.Delete(badHistoryPath + ".lock");
+            }
         }
 
         static void PumpDispatcher(TimeSpan duration)

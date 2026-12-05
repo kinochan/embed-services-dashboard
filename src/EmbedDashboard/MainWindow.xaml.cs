@@ -84,15 +84,17 @@ public string DashboardTitle { get; } =
     }
 
     public MainWindow(ServiceMonitoringSettingsStore serviceMonitoringStore)
-        : this(serviceMonitoringStore, new NetworkCollectionSettingsStore())
+        : this(serviceMonitoringStore, new NetworkCollectionSettingsStore(), new NetworkEventHistoryStore())
     {
     }
 
     internal MainWindow(ServiceMonitoringSettingsStore serviceMonitoringStore,
-        NetworkCollectionSettingsStore networkCollectionSettingsStore)
+        NetworkCollectionSettingsStore networkCollectionSettingsStore,
+        NetworkEventHistoryStore networkEventHistoryStore)
     {
         _serviceMonitoringStore = serviceMonitoringStore;
         _networkCollectionSettingsStore = networkCollectionSettingsStore;
+        _networkEventHistoryStore = networkEventHistoryStore;
         InitializeComponent();
         DataContext = this;
         _serviceView = CollectionViewSource.GetDefaultView(Services);
@@ -227,6 +229,13 @@ public string DashboardTitle { get; } =
                 return;
             }
 
+            if (!FlushNetworkHistoryOnClose())
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            ReleaseNetworkHistoryLease();
             _refreshTimer.Stop();
             _systemThemeTimer.Stop();
             _accessPointTimer.Stop();

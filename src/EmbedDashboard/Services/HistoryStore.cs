@@ -107,7 +107,7 @@ public sealed class HistoryStore(string historyDirectory)
         return $"\"{normalized.Replace("\"", "\"\"")}\"";
     }
 
-    private static string EscapeExportField(string value)
+    internal static string EscapeExportField(string value)
     {
         var trimmed = value.AsSpan().TrimStart();
         if ((value.Length > 0 && value[0] is '\t' or '\r' or '\n') ||
