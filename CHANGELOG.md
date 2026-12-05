@@ -1,4 +1,4 @@
-# EMBED Services Dashboard - Changelog
+# EMBED Dashboard - Changelog
 
 ## Version 2.26.7 (Release)
 **Date:** 2026-12-04

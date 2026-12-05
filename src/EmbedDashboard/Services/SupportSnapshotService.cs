@@ -38,7 +38,7 @@ public sealed class SupportSnapshotService
         ValidateRetention(keepCount, maxAgeDays);
         var sections = new Dictionary<string, string>
         {
-            ["00_README.txt"] = $"EMBED Services Dashboard support snapshot{Environment.NewLine}" +
+            ["00_README.txt"] = $"EMBED Dashboard support snapshot{Environment.NewLine}" +
                 $"Dashboard version: {data.Version}{Environment.NewLine}Server: {Environment.MachineName}{Environment.NewLine}" +
                 $"Created: {DateTime.Now:yyyy-MM-dd HH:mm:ss zzz}{Environment.NewLine}" +
                 $"Created by: {Environment.UserDomainName}\\{Environment.UserName}{Environment.NewLine}" +
@@ -241,7 +241,7 @@ public sealed class SupportSnapshotService
         var builder = new SqlConnectionStringBuilder
         {
             DataSource = server, InitialCatalog = "master", IntegratedSecurity = true,
-            TrustServerCertificate = true, ConnectTimeout = 5, ApplicationName = "EMBED Services Dashboard"
+            TrustServerCertificate = true, ConnectTimeout = 5, ApplicationName = "EMBED Dashboard"
         };
         using var connection = new SqlConnection(builder.ConnectionString);
         connection.Open();

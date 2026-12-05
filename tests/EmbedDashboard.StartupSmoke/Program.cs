@@ -108,6 +108,15 @@ internal static class Program
             return;
         }
 
+        if (args.Contains("--branding-only"))
+        {
+            CheckBranding(window);
+            CheckSupportSnapshotArchive();
+            window.Close();
+            Console.WriteLine("Dashboard branding smoke test passed.");
+            return;
+        }
+
         static void CheckNetworkDiagnostics(MainWindow window, NetworkCollectionSettingsStore settingsStore, string settingsPath,
             NetworkEventHistoryStore historyStore, string historyPath)
         {
@@ -1121,12 +1130,24 @@ internal static class Program
         finally { host.Close(); main.Close(); }
     }
 
+    private static void CheckBranding(MainWindow main)
+    {
+        if (main.Title != "EMBED Dashboard" ||
+            main.DashboardTitle != $"EMBED Dashboard - v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}" ||
+            FileVersionInfo.GetVersionInfo(typeof(MainWindow).Assembly.Location).ProductName != "EMBED Dashboard")
+            throw new InvalidOperationException("Dashboard title or version is incorrect.");
+    }
+
     private static void CheckSupportSnapshot(MainWindow main)
     {
-        if (main.DashboardTitle != "EMBED Services Dashboard v2.27.1" ||
-            ((Button)main.FindName("SupportSnapshotButton")).Content.ToString() != "Snapshot")
-            throw new InvalidOperationException("Dashboard version or snapshot button is missing.");
+        CheckBranding(main);
+        if (((Button)main.FindName("SupportSnapshotButton")).Content.ToString() != "Snapshot")
+            throw new InvalidOperationException("Snapshot button is missing.");
+        CheckSupportSnapshotArchive();
+    }
 
+    private static void CheckSupportSnapshotArchive()
+    {
         var directory = Path.Combine(Path.GetTempPath(), $"embed-support-test-{Guid.NewGuid():N}");
         var root = Path.Combine(directory, "ECS7");
         var dashboard = Path.Combine(root, "Dashboard");
@@ -1171,6 +1192,9 @@ internal static class Program
                          "06_SQL.txt", "07_Listening_Ports.txt", "08_EMBED_Versions.txt",
                          "09_History.csv", "10_Devices.csv", "Logs/01_server.log" })
                 if (!names.Contains(name)) throw new InvalidOperationException($"Snapshot section missing: {name}");
+            using (var readme = new StreamReader(archive.GetEntry("00_README.txt")!.Open()))
+                if (!readme.ReadLine()!.Equals("EMBED Dashboard support snapshot", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Support snapshot must use the current dashboard name.");
             if (names.Any(name => name.Contains("private.log")))
                 throw new InvalidOperationException("Dashboard data should not be included as an EMBED log.");
             using var logReader = new StreamReader(archive.GetEntry("Logs/01_server.log")!.Open());

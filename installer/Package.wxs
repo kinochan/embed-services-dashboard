@@ -1,12 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="EMBED Services Dashboard"
-           Manufacturer="EMBED Services Dashboard"
+  <Package Name="EMBED Dashboard"
+           Manufacturer="EMBED Dashboard"
            Version="$(var.AppVersion)"
            UpgradeCode="6f0bead1-b1b7-4139-ba6f-4c3f4d58d1bf"
            Scope="perMachine">
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowDowngrades="yes" />
-    <Launch Condition="VersionNT64" Message="EMBED Services Dashboard requires 64-bit Windows." />
+    <Launch Condition="VersionNT64" Message="EMBED Dashboard requires 64-bit Windows." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="DashboardIcon.exe" SourceFile="..\dashboard.ico" />
@@ -25,10 +25,10 @@
           <Component Id="DashboardExecutable">
             <File Id="DashboardExe" Source="$(var.PublishDir)\EmbedDashboard.exe" KeyPath="yes">
               <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder"
-                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Name="EMBED Dashboard" WorkingDirectory="INSTALLFOLDER"
                         Icon="DashboardIcon.exe" Advertise="yes" />
               <Shortcut Id="DesktopShortcut" Directory="DesktopFolder"
-                        Name="EMBED Services Dashboard" WorkingDirectory="INSTALLFOLDER"
+                        Name="EMBED Dashboard" WorkingDirectory="INSTALLFOLDER"
                         Icon="DashboardIcon.exe" Advertise="yes" />
             </File>
           </Component>
@@ -42,7 +42,7 @@
     <StandardDirectory Id="ProgramMenuFolder" />
     <StandardDirectory Id="DesktopFolder" />
 
-    <Feature Id="Dashboard" Title="EMBED Services Dashboard">
+    <Feature Id="Dashboard" Title="EMBED Dashboard">
       <ComponentRef Id="DashboardExecutable" />
       <ComponentRef Id="InstallLocation" />
       <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**">

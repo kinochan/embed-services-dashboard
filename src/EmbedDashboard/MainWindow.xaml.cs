@@ -77,7 +77,7 @@ public partial class MainWindow : Window
     public ObservableCollection<SqlFileInfo> SqlFiles { get; } = [];
 
 public string DashboardTitle { get; } =
-    $"EMBED Services Dashboard - v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+    $"EMBED Dashboard - v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
 
     public MainWindow() : this(new ServiceMonitoringSettingsStore())
     {

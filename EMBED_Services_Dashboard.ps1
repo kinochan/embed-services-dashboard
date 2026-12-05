@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-EMBED Services Dashboard - Enhanced Edition (Optimized)
+EMBED Dashboard - Enhanced Edition (Optimized)
 Version 1 was just a simple service monitor. This version is a full-featured WPF dashboard for monitoring and controlling EMBED Windows services.
 Version 2 is a complete rewrite with a modern WPF interface, service dependency awareness, and many new features.
 WPF dashboard for monitoring and controlling EMBED Windows services.
@@ -306,7 +306,7 @@ function Save-Config {
 <Window
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="EMBED Services Dashboard v$($script:AppVersion)"
+    Title="EMBED Dashboard v$($script:AppVersion)"
     Width="1120" Height="820"
     MinWidth="860" MinHeight="520"
     WindowStartupLocation="CenterScreen"
@@ -2664,7 +2664,7 @@ function Register-OfflineEvent {
     }
     $subject = "[EMBED] $($Def.Display) went offline $($events.Count) times in $($c['WindowMinutes']) min ($env:COMPUTERNAME)"
     $lines = @(
-        "EMBED Services Dashboard alert",
+        "EMBED Dashboard alert",
         "",
         "Server:          $env:COMPUTERNAME",
         "Service:         $($Def.Display) ($($Def.Name))",
@@ -3597,7 +3597,7 @@ $btnRestartAll.IsEnabled = $script:IsAdmin
 $script:TrayIcon = New-Object System.Windows.Forms.NotifyIcon
 $script:TrayIcon.Icon    = [System.Drawing.SystemIcons]::Application
 $script:TrayIcon.Visible = $true
-$script:TrayIcon.Text    = "EMBED Services Dashboard"
+$script:TrayIcon.Text    = "EMBED Dashboard"
 $ctxMenu   = New-Object System.Windows.Forms.ContextMenuStrip
 $miShow    = $ctxMenu.Items.Add('Show Dashboard')
 $ctxMenu.Items.Add('-') | Out-Null
@@ -3834,7 +3834,7 @@ $btnSmtpTest.Add_Click({
     Update-SmtpPwdHint
     Set-SmtpStatus 'Sending test email...' '#89B4FA'
     $window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
-    $body = "This is a test email from the EMBED Services Dashboard on $env:COMPUTERNAME.`r`nSent: $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))`r`n`r`nIf you received this, SMTP alerts are set up correctly."
+    $body = "This is a test email from the EMBED Dashboard on $env:COMPUTERNAME.`r`nSent: $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))`r`n`r`nIf you received this, SMTP alerts are set up correctly."
     $sendErr = Send-SmtpMessage -Subject "[EMBED] Test email from $env:COMPUTERNAME" -Body $body
     if ($sendErr) { Set-SmtpStatus "Test failed: $sendErr" '#F38BA8' }
     else          { Set-SmtpStatus ("Test email sent to {0} at {1}" -f $c['To'], (Get-Date).ToString('HH:mm:ss')) '#A6E3A1' }
@@ -4076,7 +4076,7 @@ function Complete-UpdateCheck {
         Install-UpdateContent ([string]$res.Content) ([string]$res.Latest)
     } elseif ($script:UpdateNotified -ne [string]$res.Latest) {
         $script:UpdateNotified = [string]$res.Latest
-        try { $script:TrayIcon.ShowBalloonTip(6000, 'EMBED Services Dashboard', "Update v$($res.Latest) is available (Settings tab).", [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
+        try { $script:TrayIcon.ShowBalloonTip(6000, 'EMBED Dashboard', "Update v$($res.Latest) is available (Settings tab).", [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
     }
 }
 $btnUpdSave.Add_Click({
@@ -4277,7 +4277,7 @@ function Start-Snapshot {
         @($script:Devices) | Select-Object Name, Status, CurrentIP, LastKnownIP, LastSeen, Detail |
             Export-Csv (Join-Path $work '10_Devices.csv') -NoTypeInformation -Encoding UTF8
         @(
-            "EMBED Services Dashboard support snapshot",
+            "EMBED Dashboard support snapshot",
             "Dashboard version: $($script:AppVersion)",
             "Server:            $env:COMPUTERNAME",
             "Created:           $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))",
@@ -5230,7 +5230,7 @@ $script:DbVerScript = {
         $b['Integrated Security']      = $true
         $b['TrustServerCertificate']   = $true
         $b['Connect Timeout']          = 5
-        $b['Application Name']         = 'EMBED Services Dashboard'
+        $b['Application Name']         = 'EMBED Dashboard'
         New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString
     }
     try {
@@ -6432,7 +6432,7 @@ $script:SqlScript = {
         $b['Integrated Security']    = $true
         $b['TrustServerCertificate'] = $true
         $b['Connect Timeout']        = 5
-        $b['Application Name']       = 'EMBED Services Dashboard'
+        $b['Application Name']       = 'EMBED Dashboard'
         New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString
     }
     function Get-Rows($conn, [string]$sql, [hashtable]$prm) {
@@ -6547,7 +6547,7 @@ $script:SqlMaintenanceScript = {
         $b['Integrated Security']    = $true
         $b['TrustServerCertificate'] = $true
         $b['Connect Timeout']        = 10
-        $b['Application Name']       = 'EMBED Services Dashboard'
+        $b['Application Name']       = 'EMBED Dashboard'
         New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString
     }
     function Invoke-NonQuery($conn, [string]$sql) {
@@ -7200,7 +7200,7 @@ $script:ReaderScript = {
         $b['Integrated Security']    = $true
         $b['TrustServerCertificate'] = $true
         $b['Connect Timeout']        = 5
-        $b['Application Name']       = 'EMBED Services Dashboard'
+        $b['Application Name']       = 'EMBED Dashboard'
         New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString
     }
     function Get-Rows($conn, [string]$sql) {

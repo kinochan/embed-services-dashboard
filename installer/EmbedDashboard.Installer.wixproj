@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!-- ProgramFilesFolder requires 32-bit MSI components, even for an x64 application. -->
     <InstallerPlatform>x86</InstallerPlatform>
-    <OutputName>EMBED-Services-Dashboard-$(AppVersion)-x64</OutputName>
+    <OutputName>EMBED-Dashboard-$(AppVersion)-x64</OutputName>
     <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir)</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

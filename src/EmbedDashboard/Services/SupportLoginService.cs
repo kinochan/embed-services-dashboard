@@ -36,7 +36,7 @@ public class SupportLoginService
                     IntegratedSecurity = true,
                     TrustServerCertificate = true,
                     ConnectTimeout = 5,
-                    ApplicationName = "EMBED Services Dashboard"
+                    ApplicationName = "EMBED Dashboard"
                 };
 
                 using (var connection = new SqlConnection(builder.ConnectionString))
@@ -86,7 +86,7 @@ public class SupportLoginService
                         IntegratedSecurity = true,
                         TrustServerCertificate = true,
                         ConnectTimeout = 5,
-                        ApplicationName = "EMBED Services Dashboard"
+                        ApplicationName = "EMBED Dashboard"
                     };
 
                     using (var connection = new SqlConnection(builder.ConnectionString))

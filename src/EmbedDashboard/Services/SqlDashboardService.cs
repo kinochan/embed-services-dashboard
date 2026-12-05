@@ -444,7 +444,7 @@ public sealed class SqlDashboardService
             IntegratedSecurity = true,
             TrustServerCertificate = true,
             ConnectTimeout = timeoutSeconds,
-            ApplicationName = "EMBED Services Dashboard"
+            ApplicationName = "EMBED Dashboard"
         };
         return new SqlConnection(builder.ConnectionString);
     }

@@ -18,7 +18,7 @@ try {
     & dotnet build $installer -c Release --no-incremental "-p:AppVersion=$version" "-p:PublishDir=$staging"
     if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
 
-    $msi = Join-Path $output "EMBED-Services-Dashboard-$version-x64.msi"
+    $msi = Join-Path $output "EMBED-Dashboard-$version-x64.msi"
     if (-not (Test-Path -LiteralPath $msi -PathType Leaf)) { throw "MSI not found: $msi" }
     Write-Host "Installer created: $msi"
 }

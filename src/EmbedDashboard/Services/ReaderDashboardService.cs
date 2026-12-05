@@ -242,7 +242,7 @@ public sealed class ReaderDashboardService
             IntegratedSecurity = true,
             TrustServerCertificate = true,
             ConnectTimeout = 5,
-            ApplicationName = "EMBED Services Dashboard"
+            ApplicationName = "EMBED Dashboard"
         };
         return new SqlConnection(builder.ConnectionString);
     }
