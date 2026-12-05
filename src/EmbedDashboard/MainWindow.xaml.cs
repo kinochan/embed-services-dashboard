@@ -76,15 +76,23 @@ public partial class MainWindow : Window
     public ObservableCollection<SqlBackupRow> SqlBackupRows { get; } = [];
     public ObservableCollection<SqlFileInfo> SqlFiles { get; } = [];
 
-    public string DashboardTitle { get; } = "EMBED Services Dashboard - v2.28.8";
+public string DashboardTitle { get; } =
+    $"EMBED Services Dashboard - v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
 
     public MainWindow() : this(new ServiceMonitoringSettingsStore())
     {
     }
 
     public MainWindow(ServiceMonitoringSettingsStore serviceMonitoringStore)
+        : this(serviceMonitoringStore, new NetworkCollectionSettingsStore())
+    {
+    }
+
+    internal MainWindow(ServiceMonitoringSettingsStore serviceMonitoringStore,
+        NetworkCollectionSettingsStore networkCollectionSettingsStore)
     {
         _serviceMonitoringStore = serviceMonitoringStore;
+        _networkCollectionSettingsStore = networkCollectionSettingsStore;
         InitializeComponent();
         DataContext = this;
         _serviceView = CollectionViewSource.GetDefaultView(Services);
@@ -178,6 +186,7 @@ public partial class MainWindow : Window
         ApplyTheme();
         InitializeDevices();
         InitializeServerLogs();
+        InitializeNetworkDiagnostics();
         _isInitialized = true;
         _refreshTimer.Tick += async (_, _) => await RefreshServicesAsync();
         _systemThemeTimer.Tick += (_, _) => RefreshSystemTheme();
@@ -222,6 +231,8 @@ public partial class MainWindow : Window
             _systemThemeTimer.Stop();
             _accessPointTimer.Stop();
             _deviceTimer.Stop();
+            _networkTimer.Stop();
+            StopNetworkDiagnostics();
         };
     }
 
@@ -1092,6 +1103,9 @@ public partial class MainWindow : Window
         }
     }
 
+    private (string Origin, string Site, string Server, string Database) GetReaderUnifiScope() =>
+        (UnifiOriginInput.Text.Trim(), UnifiSiteInput.Text.Trim(), SqlServerInput.Text.Trim(), _readerDatabaseName);
+
     private async Task CheckUnifiAsync()
     {
         if (_unifiCheckBusy)
@@ -1111,6 +1125,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        var networkScope = GetReaderUnifiScope();
         var addressCounts = ReaderRows
             .Where(row => !string.IsNullOrWhiteSpace(row.ReaderId) &&
                           PingMonitorService.IsCanonicalIpv4(row.Ip.Trim()))
@@ -1161,6 +1176,10 @@ public partial class MainWindow : Window
             {
                 throw new InvalidOperationException("The reader list changed during the check. Run Check UniFi again.");
             }
+            if (networkScope != GetReaderUnifiScope())
+            {
+                throw new InvalidOperationException("The UniFi or SQL settings changed during the check. Run Check UniFi again.");
+            }
 
             var resultsByIp = result.Results.ToDictionary(match => match.Ip, StringComparer.OrdinalIgnoreCase);
             foreach (var row in ReaderRows)
@@ -1181,7 +1200,6 @@ public partial class MainWindow : Window
                 row.UnifiApUptime = match.AccessPointUptime;
                 row.UnifiApRetries = match.RadioRetries;
             }
-
             var healthErrors = result.Results
                 .Where(match => !string.IsNullOrWhiteSpace(match.HealthError))
                 .Select(match => $"{match.AccessPoint}: {match.HealthError}")

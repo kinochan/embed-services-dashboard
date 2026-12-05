@@ -1,4 +1,6 @@
 using System.Net;
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using EmbedDashboard.Services;
 
@@ -100,12 +102,108 @@ catch (InvalidOperationException exception) when (exception.Message.Contains("in
 {
 }
 
+var received = DateTimeOffset.UtcNow;
+const string cef = """
+<134>Dec  4 14:00:00 console CEF:0|Ubiquiti|UniFi Network|9.3.33|401|WiFi Client Disconnected|2|UNIFIclientMac=0a:be:db:c8:0d:81 UNIFIclientIP=198.18.6.1 UNIFIdeviceIp=198.18.6.3 UNIFIdeviceName=Lobby AP UNIFIlastConnectedToDeviceName=Lobby AP UNIFIlastConnectedToWiFiRssi=-77 reason=Client\=left msg=Reader left the AP
+""";
+Require(UnifiEventParser.TryParse(cef, received, out var disconnect) && disconnect is not null &&
+        disconnect.ClientMac == "0A:BE:DB:C8:0D:81" && disconnect.AccessPoint == "Lobby AP" &&
+        disconnect.Signal == "-77" && disconnect.Reason == "Client=left" &&
+        disconnect.Message == "Reader left the AP" && disconnect.HasClientIdentity &&
+        disconnect.ClientIp == "198.18.6.1" && disconnect.DeviceIp == "198.18.6.3" &&
+        disconnect.DeviceName == "Lobby AP" &&
+        disconnect.RawCef == cef[cef.IndexOf("CEF:", StringComparison.Ordinal)..],
+    "UniFi CEF disconnect fields were not parsed correctly.");
+Require(!UnifiEventParser.TryParse(cef.Replace("Ubiquiti", "Other"), received, out _) &&
+        !UnifiEventParser.TryParse("CEF:0|Ubiquiti|UniFi Network|broken", received, out _) &&
+        !UnifiEventParser.TryParse(new string('x', 8193) + cef, received, out _),
+    "Non-UniFi, malformed, and oversized messages must be rejected.");
+Require(UnifiEventParser.NormalizeMac("0a-be-db-c8-0d-81") == "0A:BE:DB:C8:0D:81" &&
+        UnifiEventParser.NormalizeMac("not-a-mac") == "", "MAC normalization failed.");
+
+Require(UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1", "5514", out var sender, out var port) &&
+        sender.Equals(IPAddress.Parse("192.168.1.1")) && port == 5514 &&
+        !UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1; Remove-Item x", "5514", out _, out _) &&
+        !UnifiSyslogFirewall.TryParseEndpoint("224.0.0.1", "5514", out _, out _) &&
+        !UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1", "0", out _, out _),
+    "Firewall sender or port validation failed.");
+
+if (OperatingSystem.IsWindows())
+{
+    var script = UnifiSyslogFirewall.CreateScript(sender, port);
+    const string createMock = """
+        function Get-NetFirewallRule {
+            [CmdletBinding()] param([string]$PolicyStore)
+            Write-Progress -Activity 'Loading firewall module'
+            if ($PolicyStore -ne 'PersistentStore') { throw 'Incorrect policy store' }
+        }
+        function New-NetFirewallRule {
+            [CmdletBinding()] param([string]$Name, [string]$DisplayName, [string]$Direction,
+                [string]$Action, [string]$Enabled, [string]$Profile, [string]$Protocol,
+                [string]$LocalPort, [string]$RemoteAddress)
+            if ($Name -ne 'EmbedDashboard-UniFiSyslog-5514-192.168.1.1' -or
+                $Direction -ne 'Inbound' -or $Action -ne 'Allow' -or $Enabled -ne 'True' -or
+                $Profile -ne 'Any' -or $Protocol -ne 'UDP' -or $LocalPort -ne '5514' -or
+                $RemoteAddress -ne '192.168.1.1') { throw 'Incorrect firewall scope' }
+            $script:created = $true
+        }
+        """;
+    var created = await RunMockFirewallScriptAsync(createMock, script + "\nif (-not $script:created) { throw 'Rule was not created' }");
+    Require(created.ExitCode == 0 && created.Output.Contains("Firewall rule created") &&
+            string.IsNullOrWhiteSpace(created.Error),
+        $"Mock firewall rule creation failed: {created.Error}");
+
+    const string existingMock = """
+        function Get-NetFirewallRule {
+            [CmdletBinding()] param([string]$PolicyStore)
+            [pscustomobject]@{ Name = 'EmbedDashboard-UniFiSyslog-5514-192.168.1.1' }
+        }
+        function New-NetFirewallRule { throw 'Existing rule must not be changed' }
+        """;
+    var existing = await RunMockFirewallScriptAsync(existingMock, script);
+    Require(existing.ExitCode == 0 && existing.Output.Contains("already exists"),
+        $"Existing firewall rules were not preserved: {existing.Error}");
+
+    const string failingMock = """
+        function Get-NetFirewallRule { [CmdletBinding()] param([string]$PolicyStore) }
+        function New-NetFirewallRule {
+            [CmdletBinding()] param([string]$Name, [string]$DisplayName, [string]$Direction,
+                [string]$Action, [string]$Enabled, [string]$Profile, [string]$Protocol,
+                [string]$LocalPort, [string]$RemoteAddress)
+            throw 'Access denied in test'
+        }
+        """;
+    var failed = await RunMockFirewallScriptAsync(failingMock, script);
+    Require(failed.ExitCode != 0 && failed.Error.Contains("Access denied in test"),
+        "Firewall failures must be reported, not treated as success.");
+}
+
 Console.WriteLine("UniFi AP tests passed.");
 
 static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
 static void Require(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
+}
+
+static async Task<(int ExitCode, string Output, string Error)> RunMockFirewallScriptAsync(string mock, string script)
+{
+    var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+    {
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true
+    };
+    start.ArgumentList.Add("-NoProfile");
+    start.ArgumentList.Add("-NonInteractive");
+    start.ArgumentList.Add("-EncodedCommand");
+    start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(mock + "\n" + script)));
+    using var process = Process.Start(start) ?? throw new Exception("Could not start PowerShell test.");
+    var output = process.StandardOutput.ReadToEndAsync();
+    var error = process.StandardError.ReadToEndAsync();
+    await process.WaitForExitAsync();
+    return (process.ExitCode, await output, await error);
 }
 
 sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

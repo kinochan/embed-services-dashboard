@@ -1,7 +1,7 @@
 <Window x:Class="EmbedDashboard.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="EMBED Services Dashboard - v2.26.7"
+        Title="EMBED Services Dashboard"
         Icon="pack://application:,,,/EmbedDashboard;component/dashboard.ico"
         Width="1400"
         Height="1020"
@@ -1175,6 +1175,109 @@
                         </Grid>
                     </TabItem>
                 </TabControl>
+            </TabItem>
+
+            <TabItem Header="Network Diagnostics">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource ControlBorder}"
+                            BorderThickness="1" CornerRadius="6" Padding="10">
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Text="Bind IPv4:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="NetworkBindInput" Text="0.0.0.0" Width="110" Margin="0,0,10,4" />
+                                <TextBlock Text="UniFi sender IPv4:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="NetworkSenderInput" Width="110" Margin="0,0,10,4" />
+                                <TextBlock Text="UDP port:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="NetworkPortInput" Text="5514" Width="65" Margin="0,0,10,4" />
+                                <Button x:Name="NetworkStartButton" Content="Start log collection" Click="NetworkStart_Click" Margin="0,0,6,4" />
+                                <Button x:Name="NetworkStopButton" Content="Stop" Click="NetworkStop_Click" IsEnabled="False" Margin="0,0,6,4" />
+                                <Button x:Name="NetworkFirewallButton" Content="Allow UniFi UDP in Firewall"
+                                        ToolTip="After confirmation, allow the configured sender and UDP port through Windows Firewall."
+                                        Click="NetworkFirewall_Click" Margin="0,0,0,4" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,4,0,0">
+                                <CheckBox x:Name="NetworkAutoStart" Content="Start collection when dashboard opens"
+                                          VerticalAlignment="Center" Margin="0,0,12,4"
+                                          Checked="NetworkAutoStart_Changed" Unchecked="NetworkAutoStart_Changed" />
+                                <Button x:Name="NetworkSaveSettingsButton" Content="Save collection settings"
+                                        Click="NetworkSaveSettings_Click" Margin="0,0,0,4" />
+                            </WrapPanel>
+                            <TextBlock x:Name="NetworkCollectionStatus" Text="Collection stopped. Configure UniFi to send CEF syslog to this PC and port."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkSettingsStatus" Text="Enter collection settings and save them to enable automatic startup."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkFirewallStatus" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkDeviceFilterStatus" Visibility="Collapsed" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkDisconnectStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Margin="0,6,0,0" />
+                            <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="NetworkDisconnectWarnings" Visibility="Collapsed">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <TextBlock Text="Events use receipt time; UDP can lose or spoof messages. History is kept in memory only while this app is open."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <WrapPanel Grid.Row="1" Margin="0,10,0,4">
+                        <TextBlock Text="UniFi CEF events" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <TextBlock Text="Event window:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="NetworkEventWindow" SelectedIndex="2" SelectionChanged="NetworkEventWindow_Changed"
+                                  ToolTip="Filter the timeline by event receipt time.">
+                            <ComboBoxItem Content="Last 3 hours" />
+                            <ComboBoxItem Content="Last 6 hours" />
+                            <ComboBoxItem Content="Last 12 hours" />
+                            <ComboBoxItem Content="Last 24 hours" />
+                        </ComboBox>
+                        <CheckBox x:Name="NetworkListedDevicesOnly" Content="Listed readers and APs only"
+                                  Margin="16,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Show matching reader and AP device events; other clients on listed APs are excluded."
+                                  Checked="NetworkListedDevicesOnly_Changed" Unchecked="NetworkListedDevicesOnly_Changed" />
+                    </WrapPanel>
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,4">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox x:Name="NetworkEventFilter" Width="180" TextChanged="NetworkEventFilter_Changed"
+                                         ToolTip="Filter by event, client MAC, AP, reason, details, or raw CEF." />
+                            </StackPanel>
+                            <TextBlock Text="UniFi event timeline — newest first" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <DataGrid x:Name="NetworkTimelineGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  Background="{DynamicResource PanelBackground}" Foreground="{DynamicResource TextPrimary}"
+                                  RowBackground="{DynamicResource PanelSurface}" AlternatingRowBackground="{DynamicResource PanelAlternating}" BorderThickness="0">
+                            <DataGrid.RowStyle>
+                                <Style TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                    <EventSetter Event="MouseDoubleClick" Handler="NetworkEventRow_DoubleClick" />
+                                </Style>
+                            </DataGrid.RowStyle>
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Received (local)" Binding="{Binding ReceivedAt, StringFormat=yyyy-MM-dd HH:mm:ss zzz}" Width="180" />
+                                <DataGridTextColumn Header="Event" Binding="{Binding Name}" Width="190" />
+                                <DataGridTextColumn Header="Client MAC" Binding="{Binding ClientMac}" Width="135" />
+                                <DataGridTextColumn Header="AP / device" Binding="{Binding AccessPoint}" Width="140" />
+                                <DataGridTextColumn Header="Signal" Binding="{Binding Signal}" Width="65" />
+                                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="120" />
+                                <DataGridTextColumn Header="Details" Binding="{Binding Message}" Width="300" />
+                                <DataGridTextColumn Header="CEF log" Binding="{Binding RawCef}" Width="400" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </Grid>
             </TabItem>
 
             <TabItem Header="Server Logs" Tag="ServerLogs">

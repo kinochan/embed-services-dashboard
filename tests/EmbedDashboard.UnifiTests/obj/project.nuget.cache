@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "fHRZMdp6GGs=",
+  "dgSpecHash": "CklqlGRdZZM=",
   "success": true,
-  "projectFilePath": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/EmbedDashboard.UnifiTests.csproj",
+  "projectFilePath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.UnifiTests\\EmbedDashboard.UnifiTests.csproj",
   "expectedPackageFiles": [],
   "logs": []
 }

@@ -5,12 +5,16 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text;
+using System.Net;
+using System.Net.Sockets;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Threading;
 using EmbedDashboard;
 using EmbedDashboard.Models;
@@ -23,7 +27,9 @@ internal static class Program
     {
         var application = new App();
         application.InitializeComponent();
-        var window = new MainWindow();
+        var networkSettingsPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-network-{Guid.NewGuid():N}.json");
+        var networkSettingsStore = new NetworkCollectionSettingsStore(networkSettingsPath);
+        var window = new MainWindow(new ServiceMonitoringSettingsStore(), networkSettingsStore);
 
         if (args.Length == 2 && args[0] == "--service-resources-live")
         {
@@ -74,12 +80,390 @@ internal static class Program
             return;
         }
 
+        if (args.Contains("--network-diagnostics-only"))
+        {
+            try
+            {
+                CheckNetworkDiagnostics(window, networkSettingsStore, networkSettingsPath);
+                Console.WriteLine("Network diagnostics listener smoke test passed.");
+            }
+            finally
+            {
+                window.Close();
+                application.Shutdown();
+                File.Delete(networkSettingsPath);
+            }
+            return;
+        }
+
         if (args.Contains("--support-snapshot-only"))
         {
             CheckSupportSnapshot(window);
             window.Close();
             Console.WriteLine("Support snapshot smoke test passed.");
             return;
+        }
+
+        static void CheckNetworkDiagnostics(MainWindow window, NetworkCollectionSettingsStore settingsStore, string settingsPath)
+        {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+            var tabs = (TabControl)window.FindName("DashboardTabs");
+            var tabNames = tabs.Items.OfType<TabItem>().Select(tab => tab.Header?.ToString()).ToArray();
+            if (Array.IndexOf(tabNames, "Network Diagnostics") != Array.IndexOf(tabNames, "Readers") + 1)
+                throw new InvalidOperationException("Network Diagnostics must follow Readers.");
+
+            tabs.SelectedIndex = Array.IndexOf(tabNames, "Network Diagnostics");
+            window.Show();
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (window.FindName("NetworkReadersGrid") is not null ||
+                window.FindName("NetworkAccessPointsGrid") is not null)
+                throw new InvalidOperationException("Network Diagnostics must not duplicate reader or AP grids.");
+            var bind = (TextBox)window.FindName("NetworkBindInput");
+            var sender = (TextBox)window.FindName("NetworkSenderInput");
+            var portInput = (TextBox)window.FindName("NetworkPortInput");
+            var start = (Button)window.FindName("NetworkStartButton");
+            var stop = (Button)window.FindName("NetworkStopButton");
+            var firewall = (Button)window.FindName("NetworkFirewallButton");
+            var firewallStatus = (TextBlock)window.FindName("NetworkFirewallStatus");
+            var timeline = (DataGrid)window.FindName("NetworkTimelineGrid");
+            var status = (TextBlock)window.FindName("NetworkCollectionStatus");
+            using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            var port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+            probe.Close();
+            bind.Text = "127.0.0.1";
+            sender.Text = "invalid";
+            portInput.Text = "5514";
+            firewall.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!firewallStatus.Text.Contains("unicast"))
+                throw new InvalidOperationException("Invalid firewall inputs must be rejected before confirmation.");
+            sender.Text = "127.0.0.2";
+            portInput.Text = port.ToString();
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!stop.IsEnabled)
+                throw new InvalidOperationException($"Could not start test listener: {status.Text}");
+
+            using var client = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            const string message = "CEF:0|Ubiquiti|UniFi Network|9.3|401|WiFi Client Disconnected|2|UNIFIclientMac=0a:be:db:c8:0d:81 msg=Reader disconnected";
+            var bytes = Encoding.UTF8.GetBytes(message);
+            client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (timeline.Items.Count != 0)
+                throw new InvalidOperationException("Listener accepted an unexpected sender.");
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (!start.IsEnabled)
+                throw new InvalidOperationException("Listener did not stop.");
+
+            sender.Text = "127.0.0.1";
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+            PumpDispatcher(TimeSpan.FromMilliseconds(250));
+            if (timeline.Items.Count != 1)
+                throw new InvalidOperationException($"Expected one accepted event, got {timeline.Items.Count}: {status.Text}");
+            if (timeline.Items[0] is not UnifiLogEvent receivedEvent || receivedEvent.RawCef != message ||
+                !timeline.Columns.OfType<DataGridTextColumn>().Any(column =>
+                    column.Header?.ToString() == "CEF log" &&
+                    column.Binding is System.Windows.Data.Binding binding && binding.Path.Path == "RawCef"))
+                throw new InvalidOperationException("The timeline must expose the full received CEF event.");
+            timeline.UpdateLayout();
+            var eventRow = timeline.ItemContainerGenerator.ContainerFromItem(receivedEvent) as DataGridRow
+                ?? throw new InvalidOperationException("Timeline event row was not rendered.");
+            eventRow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Control.MouseDoubleClickEvent
+            });
+            var detailsWindow = Application.Current.Windows.OfType<NetworkEventDetailsWindow>().Single();
+            var details = (TextBox)detailsWindow.FindName("EventDetailsText");
+            var cefDetails = (TextBox)detailsWindow.FindName("CefText");
+            if (!details.IsReadOnly || !cefDetails.IsReadOnly ||
+                !details.Text.Contains(receivedEvent.Name) ||
+                !details.Text.Contains(receivedEvent.ClientMac) ||
+                !details.Text.Contains(receivedEvent.Message) ||
+                cefDetails.Text != message)
+                throw new InvalidOperationException("Double-click details must show the selected event and full CEF text.");
+            ((Button)detailsWindow.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (Application.Current.Windows.OfType<NetworkEventDetailsWindow>().Any())
+                throw new InvalidOperationException("Event details window did not close.");
+            timeline.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Control.MouseDoubleClickEvent
+            });
+            if (Application.Current.Windows.OfType<NetworkEventDetailsWindow>().Any())
+                throw new InvalidOperationException("Double-clicking outside an event row must not open details.");
+            var filter = (TextBox)window.FindName("NetworkEventFilter");
+            filter.Text = "not in event";
+            if (timeline.Items.Count != 0)
+                throw new InvalidOperationException("Timeline filter did not hide unrelated events.");
+            filter.Text = "c8:0d:81";
+            if (timeline.Items.Count != 1)
+                throw new InvalidOperationException("Timeline filter did not find the client MAC.");
+            filter.Text = "UNIFIclientMac";
+            if (timeline.Items.Count != 1)
+                throw new InvalidOperationException("Timeline filter did not search the raw CEF event.");
+            filter.Clear();
+            var events = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
+                .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var knownReader = new ReaderRow("STS", "Test", "1", "filter1", "198.18.6.1", "No", "", false)
+                { UnifiMac = "0A:BE:DB:C8:0D:81" };
+            var fallbackReader = new ReaderRow("STS", "Test", "2", "filter2", "198.18.6.2", "No", "", false);
+            var listedAp = new AccessPointRow("198.18.6.3", "Filter Test AP", "");
+            window.ReaderRows.Add(knownReader);
+            window.ReaderRows.Add(fallbackReader);
+            window.AccessPointRows.Add(listedAp);
+            UnifiLogEvent AddEvent(string name, string extension)
+            {
+                var raw = $"CEF:0|Ubiquiti|UniFi Network|9.3|1|{name}|2|{extension}";
+                if (!UnifiEventParser.TryParse(raw, DateTimeOffset.Now, out var item) || item is null)
+                    throw new InvalidOperationException("Could not parse filter test event.");
+                events.Insert(0, item);
+                return item;
+            }
+            var fallbackEvent = AddEvent("WiFi Client Connected",
+                "UNIFIclientMac=02:00:00:00:00:02 UNIFIclientIp=198.18.6.2");
+            var conflictingEvent = AddEvent("WiFi Client Connected",
+                "UNIFIclientMac=02:00:00:00:00:03 UNIFIclientIp=198.18.6.1");
+            var otherClientEvent = AddEvent("WiFi Client Connected",
+                "UNIFIclientMac=02:00:00:00:00:04 UNIFIclientIp=198.18.6.4 UNIFIdeviceIp=198.18.6.3 UNIFIlastConnectedToDeviceName=Filter Test AP");
+            var apEvent = AddEvent("AP Offline", "UNIFIdeviceIp=198.18.6.3 UNIFIdeviceName=Filter Test AP");
+            var apNameEvent = AddEvent("AP Online", "UNIFIdeviceName=Filter Test AP");
+            var unidentifiedEvent = AddEvent("Other Event", "msg=No device identifier");
+            var listedOnly = (CheckBox)window.FindName("NetworkListedDevicesOnly");
+            listedOnly.IsChecked = true;
+            if (!timeline.Items.Contains(receivedEvent) || !timeline.Items.Contains(fallbackEvent) ||
+                !timeline.Items.Contains(apEvent) || !timeline.Items.Contains(apNameEvent) ||
+                timeline.Items.Contains(conflictingEvent) || timeline.Items.Contains(otherClientEvent) ||
+                timeline.Items.Contains(unidentifiedEvent))
+                throw new InvalidOperationException("Listed-device filtering did not correctly identify reader and AP events.");
+            fallbackReader.UnifiMac = "02:00:00:00:00:99";
+            typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            if (timeline.Items.Contains(fallbackEvent))
+                throw new InvalidOperationException("A conflicting known reader MAC must prevent IP fallback.");
+            var duplicateAp = new AccessPointRow("198.18.6.5", "Filter Test AP", "");
+            window.AccessPointRows.Add(duplicateAp);
+            typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            if (timeline.Items.Contains(apNameEvent) || !timeline.Items.Contains(apEvent))
+                throw new InvalidOperationException("Ambiguous AP names must not match, but a matching AP IP should.");
+            window.AccessPointRows.Remove(duplicateAp);
+            listedOnly.IsChecked = false;
+            if (!timeline.Items.Contains(otherClientEvent) || !timeline.Items.Contains(unidentifiedEvent))
+                throw new InvalidOperationException("Turning off the device filter must restore retained events.");
+            foreach (var item in new[] { fallbackEvent, conflictingEvent, otherClientEvent, apEvent, apNameEvent, unidentifiedEvent })
+                events.Remove(item);
+            fallbackReader.UnifiMac = "";
+            var warningList = (ItemsControl)window.FindName("NetworkDisconnectWarnings");
+            var disconnectStatus = (TextBlock)window.FindName("NetworkDisconnectStatus");
+            var analysisEvents = new List<UnifiLogEvent>();
+            UnifiLogEvent AddAnalysisEvent(DateTimeOffset time, string name, string mac, string ip, string ap = "", string reason = "")
+            {
+                var item = new UnifiLogEvent(time, name, mac, ap, "", reason, "", ClientIp: ip);
+                analysisEvents.Add(item);
+                events.Insert(0, item);
+                return item;
+            }
+            void RefreshAnalysis() => typeof(MainWindow)
+                .GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, null);
+            var analysisNow = DateTimeOffset.Now;
+            for (var index = 0; index < 2; index++)
+                AddAnalysisEvent(analysisNow.AddSeconds(-10 - index), "WiFi Client Disconnected",
+                    knownReader.UnifiMac, knownReader.Ip);
+            AddAnalysisEvent(analysisNow.AddMinutes(-5).AddSeconds(-1), "WiFi Client Disconnected",
+                knownReader.UnifiMac, knownReader.Ip);
+            AddAnalysisEvent(analysisNow, "WiFi Client Disconnected", "02:00:00:00:00:03", knownReader.Ip);
+            AddAnalysisEvent(analysisNow, "WiFi Client Connected", knownReader.UnifiMac, knownReader.Ip);
+            RefreshAnalysis();
+            if (warningList.Items.Count != 0 || !disconnectStatus.Text.Contains("no reader"))
+                throw new InvalidOperationException("Three recent disconnects and unrelated events must not trigger a warning.");
+            var newestKnown = AddAnalysisEvent(analysisNow, "WiFi Client Disconnected", knownReader.UnifiMac, knownReader.Ip,
+                "Lobby AP", "Client left");
+            for (var index = 0; index < 4; index++)
+                AddAnalysisEvent(analysisNow.AddSeconds(-index), "WiFi Client Disconnected", "", fallbackReader.Ip);
+            filter.Text = "not in event";
+            RefreshAnalysis();
+            var warnings = warningList.Items.Cast<string>().ToArray();
+            if (warnings.Length != 2 ||
+                !warnings.Any(value => value.Contains("Reader filter1") && value.Contains("4 disconnect") &&
+                    value.Contains("Lobby AP") && value.Contains("Client left")) ||
+                !warnings.Any(value => value.Contains("Reader filter2") && value.Contains("4 disconnect")))
+                throw new InvalidOperationException("Repeated disconnect warnings must match readers independently of timeline filters.");
+            filter.Clear();
+            events.Remove(newestKnown);
+            AddAnalysisEvent(analysisNow.AddMinutes(-5).AddSeconds(-1), "WiFi Client Disconnected",
+                knownReader.UnifiMac, knownReader.Ip);
+            RefreshAnalysis();
+            if (warningList.Items.Cast<string>().Any(value => value.Contains("Reader filter1")) ||
+                !warningList.Items.Cast<string>().Any(value => value.Contains("Reader filter2")))
+                throw new InvalidOperationException("Warnings must expire when the fourth disconnect leaves the five-minute window.");
+            var duplicateMac = new ReaderRow("STS", "Duplicate", "3", "filter3", "198.18.6.6", "No", "", false)
+                { UnifiMac = knownReader.UnifiMac };
+            events.Insert(0, newestKnown);
+            window.ReaderRows.Add(duplicateMac);
+            RefreshAnalysis();
+            if (warningList.Items.Cast<string>().Any(value => value.Contains("Reader filter1")))
+                throw new InvalidOperationException("Ambiguous reader MACs must not produce reader warnings.");
+            window.ReaderRows.Remove(duplicateMac);
+            foreach (var item in analysisEvents)
+                events.Remove(item);
+            RefreshAnalysis();
+            if (warningList.Items.Count != 0)
+                throw new InvalidOperationException("Warnings must clear when recent disconnects are no longer retained.");
+            window.ReaderRows.Remove(knownReader);
+            window.ReaderRows.Remove(fallbackReader);
+            window.AccessPointRows.Remove(listedAp);
+            typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            var now = DateTimeOffset.Now;
+            foreach (var age in new[] { 2, 4, 8, 16, 25 })
+                events.Add(new UnifiLogEvent(now.AddHours(-age), "WiFi Client Disconnected",
+                    "0A:BE:DB:C8:0D:81", "", "", "", ""));
+            var eventWindow = (ComboBox)window.FindName("NetworkEventWindow");
+            for (var index = 0; index < 4; index++)
+            {
+                eventWindow.SelectedIndex = index;
+                var expected = index + 2;
+                if (timeline.Items.Count != expected)
+                    throw new InvalidOperationException($"Window {index} did not filter the timeline: {timeline.Items.Count}.");
+            }
+            if (events.Count != 5)
+                throw new InvalidOperationException("Events older than 24 hours were not removed from retention.");
+            eventWindow.SelectedIndex = 0;
+            filter.Text = "not in event";
+            if (timeline.Items.Count != 0)
+                throw new InvalidOperationException("Text search must filter events in the selected window.");
+            filter.Clear();
+            events.Insert(1, new UnifiLogEvent(DateTimeOffset.Now.AddHours(-3).AddMilliseconds(500),
+                "WiFi Client Disconnected", "0A:BE:DB:C8:0D:81", "", "", "", ""));
+            typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            if (timeline.Items.Count != 3)
+                throw new InvalidOperationException("Event just inside the selected window was not shown.");
+            PumpDispatcher(TimeSpan.FromMilliseconds(700));
+            typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
+            if (timeline.Items.Count != 2 || events.Count != 6)
+                throw new InvalidOperationException("Sliding window must hide expired events without removing retained history.");
+            stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (!start.IsEnabled || !status.Text.Contains("Collection stopped"))
+                throw new InvalidOperationException("Listener did not stop cleanly.");
+
+            var autoStart = (CheckBox)window.FindName("NetworkAutoStart");
+            var save = (Button)window.FindName("NetworkSaveSettingsButton");
+            var settingsStatus = (TextBlock)window.FindName("NetworkSettingsStatus");
+            autoStart.IsChecked = true;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (settingsStore.Load() is not { AutoStart: true } saved ||
+                saved.BindAddress != "127.0.0.1" || saved.SenderAddress != "127.0.0.1" || saved.Port != port)
+                throw new InvalidOperationException("Automatic collection settings were not saved.");
+            sender.Text = "invalid";
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!settingsStatus.Text.Contains("valid") || settingsStore.Load()?.SenderAddress != "127.0.0.1")
+                throw new InvalidOperationException("Invalid settings must be rejected without overwriting saved settings.");
+
+            var restarted = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            try
+            {
+                restarted.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                if (!((Button)restarted.FindName("NetworkStopButton")).IsEnabled ||
+                    ((TextBox)restarted.FindName("NetworkPortInput")).Text != port.ToString())
+                    throw new InvalidOperationException("Saved automatic collection did not start.");
+                client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));
+                PumpDispatcher(TimeSpan.FromMilliseconds(250));
+                if (((DataGrid)restarted.FindName("NetworkTimelineGrid")).Items.Count != 1)
+                    throw new InvalidOperationException("Automatically started listener did not receive an event.");
+                ((Button)restarted.FindName("NetworkStopButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                restarted.Hide();
+                restarted.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                if (!((Button)restarted.FindName("NetworkStartButton")).IsEnabled)
+                    throw new InvalidOperationException("Showing the window again must not restart stopped collection.");
+                ((CheckBox)restarted.FindName("NetworkAutoStart")).IsChecked = false;
+                ((Button)restarted.FindName("NetworkSaveSettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally { restarted.Close(); }
+
+            var disabled = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            try
+            {
+                disabled.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                if (!((Button)disabled.FindName("NetworkStartButton")).IsEnabled ||
+                    ((Button)disabled.FindName("NetworkStopButton")).IsEnabled)
+                    throw new InvalidOperationException("Disabled automatic collection must not start.");
+                ((CheckBox)disabled.FindName("NetworkAutoStart")).IsChecked = true;
+                ((Button)disabled.FindName("NetworkSaveSettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally { disabled.Close(); }
+
+            var closing = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            closing.Show();
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            if (!((Button)closing.FindName("NetworkStopButton")).IsEnabled)
+                throw new InvalidOperationException("Automatic listener did not start before shutdown test.");
+            closing.Close();
+            PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            using (var occupied = new UdpClient(new IPEndPoint(IPAddress.Loopback, port)))
+            {
+                var failed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+                try
+                {
+                    failed.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                    typeof(MainWindow).GetMethod("UpdateNetworkDiagnostics", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .Invoke(failed, null);
+                    if (!((TextBlock)failed.FindName("NetworkCollectionStatus")).Text.Contains("Could not start UDP listener") ||
+                        !((Button)failed.FindName("NetworkStartButton")).IsEnabled)
+                        throw new InvalidOperationException("Automatic listener bind failures must be reported.");
+                }
+                finally { failed.Close(); }
+            }
+
+            File.WriteAllText(settingsPath, "{\"BindAddress\":\"invalid\",\"SenderAddress\":\"127.0.0.1\",\"Port\":5514,\"AutoStart\":true}");
+            var invalid = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            try
+            {
+                invalid.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                if (!((TextBlock)invalid.FindName("NetworkSettingsStatus")).Text.Contains("invalid") ||
+                    !((Button)invalid.FindName("NetworkStartButton")).IsEnabled)
+                    throw new InvalidOperationException("Invalid saved settings must be reported without starting collection.");
+            }
+            finally { invalid.Close(); }
+
+            File.WriteAllText(settingsPath, "{ malformed");
+            var malformed = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore);
+            try
+            {
+                if (!((TextBlock)malformed.FindName("NetworkSettingsStatus")).Text.Contains("Could not load") ||
+                    File.ReadAllText(settingsPath) != "{ malformed")
+                    throw new InvalidOperationException("Malformed saved settings must be reported and preserved.");
+            }
+            finally { malformed.Close(); }
+
+            var unwritable = new MainWindow(new ServiceMonitoringSettingsStore(),
+                new NetworkCollectionSettingsStore(Path.GetTempPath()));
+            try
+            {
+                ((TextBox)unwritable.FindName("NetworkBindInput")).Text = "127.0.0.1";
+                ((TextBox)unwritable.FindName("NetworkSenderInput")).Text = "127.0.0.1";
+                ((TextBox)unwritable.FindName("NetworkPortInput")).Text = port.ToString();
+                ((Button)unwritable.FindName("NetworkSaveSettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!((TextBlock)unwritable.FindName("NetworkSettingsStatus")).Text.Contains("Could not save"))
+                    throw new InvalidOperationException("Settings save failures must be reported.");
+            }
+            finally { unwritable.Close(); }
+        }
+
+        static void PumpDispatcher(TimeSpan duration)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer { Interval = duration };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
         }
 
         var count = (TextBlock)window.FindName("ReaderVisibleCount");

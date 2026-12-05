@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../../src/EmbedDashboard/Services/UnifiNetworkClient.cs" Link="UnifiNetworkClient.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/UnifiNetworkClient.AccessPoints.cs" Link="UnifiNetworkClient.AccessPoints.cs" />
+    <Compile Include="../../src/EmbedDashboard/Services/UnifiEventParser.cs" Link="UnifiEventParser.cs" />
+    <Compile Include="../../src/EmbedDashboard/Services/UnifiSyslogFirewall.cs" Link="UnifiSyslogFirewall.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/PingMonitorService.cs" Link="PingMonitorService.cs" />
     <Compile Include="../../src/EmbedDashboard/Models/UnifiCheckResult.cs" Link="UnifiCheckResult.cs" />
     <Compile Include="../../src/EmbedDashboard/Models/UnifiAccessPointInfo.cs" Link="UnifiAccessPointInfo.cs" />
