@@ -873,6 +873,7 @@
                             <DataGrid x:Name="ReadersGrid"
                                       Grid.Row="4"
                                       Margin="0,8,0,0"
+                                      ToolTip="Double-click a reader row to view its detailed information."
                                       AutoGenerateColumns="False"
                                       IsReadOnly="True"
                                       CanUserAddRows="False"
@@ -884,6 +885,11 @@
                                       RowBackground="{DynamicResource PanelSurface}"
                                       AlternatingRowBackground="{DynamicResource PanelAlternating}"
                                       BorderThickness="0">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                        <EventSetter Event="MouseDoubleClick" Handler="ReaderRow_DoubleClick" />
+                                    </Style>
+                                </DataGrid.RowStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="60" />
                                     <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*" />

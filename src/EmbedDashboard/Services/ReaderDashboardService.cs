@@ -124,7 +124,8 @@ public sealed class ReaderDashboardService
                 reader?.IpAddress ?? string.Empty,
                 swiper.Paused == 1 ? "Yes" : "No",
                 swiper.LastComms?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? string.Empty,
-                swiper.Retired));
+                swiper.Retired,
+                locationId: swiper.LocationId));
         }
 
         var attachedReaders = snapshot.Readers

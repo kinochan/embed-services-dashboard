@@ -83,6 +83,14 @@ internal static class Program
             return;
         }
 
+        if (args.Contains("--readers-only"))
+        {
+            CheckReaderDetails(window);
+            window.Close();
+            Console.WriteLine("Reader details smoke test passed.");
+            return;
+        }
+
         if (args.Contains("--network-diagnostics-only"))
         {
             try
@@ -998,6 +1006,67 @@ internal static class Program
             main.FindName("AddAccessPointButton") is not Button)
         {
             throw new InvalidOperationException("Manual access point IP controls are missing.");
+        }
+    }
+
+    private static void CheckReaderDetails(MainWindow main)
+    {
+        main.Show();
+        var grid = (DataGrid)main.FindName("ReadersGrid");
+        var parent = (Grid)grid.Parent;
+        var index = parent.Children.IndexOf(grid);
+        var originalItemsSource = grid.ItemsSource;
+        var reader = new ReaderRow(
+            "STS", "Reader detail test", "game-42", "reader-24", "192.0.2.24",
+            "No", "2026-12-07 14:00", retired: false, locationId: "location-7")
+        {
+            Online = "Online",
+            UnifiStatus = "Matched",
+            UnifiAp = "Lobby AP",
+            UnifiMac = "02:00:00:00:00:24",
+            UnifiApUptime = "2d 3h",
+            UnifiApRetries = "5 GHz: 1%"
+        };
+        grid.ItemsSource = new[] { reader };
+        parent.Children.Remove(grid);
+        var host = new Window { Content = grid, Width = 1000, Height = 400, ShowInTaskbar = false };
+        try
+        {
+            host.Show();
+            PumpLayout(host);
+            grid.ScrollIntoView(reader);
+            PumpLayout(host);
+            var row = grid.ItemContainerGenerator.ContainerFromItem(reader) as DataGridRow
+                ?? throw new InvalidOperationException("Reader row was not rendered.");
+            row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Control.MouseDoubleClickEvent
+            });
+
+            var detailsWindow = Application.Current.Windows.OfType<ReaderDetailsWindow>().Single();
+            var details = (TextBox)detailsWindow.FindName("ReaderDetailsText");
+            if (!details.IsReadOnly ||
+                !details.Text.Contains(reader.Description) ||
+                !details.Text.Contains(reader.LocationId) ||
+                !details.Text.Contains(reader.ReaderId) ||
+                !details.Text.Contains(reader.UnifiMac) ||
+                !details.Text.Contains("Database: N/A"))
+            {
+                throw new InvalidOperationException("Reader details must display the selected reader's full details.");
+            }
+
+            ((Button)detailsWindow.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (Application.Current.Windows.OfType<ReaderDetailsWindow>().Any())
+            {
+                throw new InvalidOperationException("Reader details window did not close.");
+            }
+        }
+        finally
+        {
+            host.Content = null;
+            host.Close();
+            grid.ItemsSource = originalItemsSource;
+            parent.Children.Insert(index, grid);
         }
     }
 

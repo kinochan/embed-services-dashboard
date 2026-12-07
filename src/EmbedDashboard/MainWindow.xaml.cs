@@ -9,6 +9,7 @@ using System.ServiceProcess;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Threading;
 using EmbedDashboard.Models;
 using EmbedDashboard.Services;
@@ -455,6 +456,14 @@ public string DashboardTitle { get; } =
         catch (Exception exception)
         {
             ReadersStatusText.Text = $"Could not copy reader data: {exception.Message}";
+        }
+    }
+
+    private void ReaderRow_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is DataGridRow { Item: ReaderRow reader })
+        {
+            new ReaderDetailsWindow(reader, _readerDatabaseName) { Owner = this }.Show();
         }
     }
 
