@@ -78,8 +78,9 @@ internal static class Program
         {
             CheckAccessPointUnifiRange(window);
             CheckAccessPointHostnameFilter(window);
+            CheckAccessPointDetails(window);
             window.Close();
-            Console.WriteLine("Access point UniFi range smoke test passed.");
+            Console.WriteLine("Access point UniFi details smoke test passed.");
             return;
         }
 
@@ -1006,6 +1007,68 @@ internal static class Program
             main.FindName("AddAccessPointButton") is not Button)
         {
             throw new InvalidOperationException("Manual access point IP controls are missing.");
+        }
+    }
+
+    private static void CheckAccessPointDetails(MainWindow main)
+    {
+        var grid = (DataGrid)main.FindName("AccessPointsGrid");
+        if (!grid.RowStyle.Setters.OfType<EventSetter>().Any(setter =>
+                setter.Handler?.Method.Name == "AccessPointRow_DoubleClick"))
+        {
+            throw new InvalidOperationException("Access point rows must open details on double-click.");
+        }
+
+        const string rawApiJson = """{"siteId":"site-1","device":{"futureField":"preserved"}}""";
+        var accessPoint = new AccessPointRow("192.0.2.10", "Lobby AP", "2026-12-07 14:00", "Online")
+        {
+            Ping = "12 ms",
+            Since = "2026-12-07 13:00",
+            UnifiMatch = "IP match",
+            Unifi = new UnifiAccessPointInfo(
+                "192.0.2.10", "Lobby AP", "U6", "6.6.77", "ONLINE",
+                "1d 2h 3m", "15%", "30%", "RX 2 Mbps / TX 3 Mbps",
+                "Ch 6", "Ch 36", "5 GHz: 1%", "Visitors (2.4/5 GHz; VLAN 20)", rawApiJson)
+        };
+        var tabs = (TabControl)main.FindName("DashboardTabs");
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>()
+            .Single(tab => tab.Header?.ToString() == "Readers");
+        ((TabControl)main.FindName("ReaderSections")).SelectedIndex = 1;
+        main.AccessPointRows.Add(accessPoint);
+        try
+        {
+            main.Show();
+            PumpLayout(main);
+            grid.UpdateLayout();
+            var row = grid.ItemContainerGenerator.ContainerFromItem(accessPoint) as DataGridRow
+                ?? throw new InvalidOperationException("Access point row was not rendered.");
+            row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Control.MouseDoubleClickEvent
+            });
+            var detailsWindow = Application.Current.Windows.OfType<AccessPointDetailsWindow>().Single();
+            var summary = (TextBlock)detailsWindow.FindName("AccessPointSummaryText");
+            var rawData = (TextBox)detailsWindow.FindName("UniFiRawDataText");
+            if (!rawData.IsReadOnly || !summary.Text.Contains("Lobby AP") ||
+                !summary.Text.Contains("Visitors") || !rawData.Text.Contains("futureField") ||
+                !rawData.Text.Contains("preserved"))
+            {
+                throw new InvalidOperationException("Access point details must show the selected AP and full UniFi JSON.");
+            }
+
+            ((Button)detailsWindow.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (Application.Current.Windows.OfType<AccessPointDetailsWindow>().Any())
+            {
+                throw new InvalidOperationException("Access point details window did not close.");
+            }
+        }
+        finally
+        {
+            foreach (var detailsWindow in Application.Current.Windows.OfType<AccessPointDetailsWindow>().ToArray())
+            {
+                detailsWindow.Close();
+            }
+            main.AccessPointRows.Remove(accessPoint);
         }
     }
 

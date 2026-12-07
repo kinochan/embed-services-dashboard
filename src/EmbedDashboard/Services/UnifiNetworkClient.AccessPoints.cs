@@ -87,11 +87,13 @@ public sealed partial class UnifiNetworkClient
             var memory = "N/A";
             var traffic = "N/A";
             var retries = "N/A";
+            JsonElement? deviceDetails = null;
             try
             {
                 using var details = await GetJsonAsync(
                     client, new Uri(baseUri, $"sites/{siteId}/devices/{deviceId}"), cancellationToken)
                     .ConfigureAwait(false);
+                deviceDetails = details.RootElement.Clone();
                 (radio24, radio5) = FormatRadios(details.RootElement);
             }
             catch (Exception exception) when (IsRequestFailure(exception, cancellationToken))
@@ -99,11 +101,13 @@ public sealed partial class UnifiNetworkClient
                 warnings.Add($"{name} radio details: {exception.Message}");
             }
 
+            JsonElement? latestStatistics = null;
             try
             {
                 using var statistics = await GetJsonAsync(
                     client, new Uri(baseUri, $"sites/{siteId}/devices/{deviceId}/statistics/latest"), cancellationToken)
                     .ConfigureAwait(false);
+                latestStatistics = statistics.RootElement.Clone();
                 (uptime, cpu, memory, traffic, retries) = FormatStatistics(statistics.RootElement);
             }
             catch (Exception exception) when (IsRequestFailure(exception, cancellationToken))
@@ -124,10 +128,19 @@ public sealed partial class UnifiNetworkClient
                 }
             }
 
+            var rawApiJson = JsonSerializer.Serialize(new
+            {
+                siteId,
+                device,
+                deviceDetails,
+                latestStatistics,
+                wifiBroadcasts = broadcasts,
+                networks
+            });
             result.Add(new UnifiAccessPointInfo(ip, name, GetRequiredString(device, "model"),
                 OptionalString(device, "firmwareVersion"), GetRequiredString(device, "state"),
                 uptime, cpu, memory, traffic, radio24, radio5, retries,
-                configuredNetworks));
+                configuredNetworks, rawApiJson));
         }
 
         return new UnifiAccessPointResult(siteId, result, warnings);

@@ -13,3 +13,20 @@
 /Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.pdb
 /Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/EmbedDashboard.UnifiTests.genruntimeconfig.cache
 /Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.UnifiTests/obj/Debug/net10.0/ref/EmbedDashboard.UnifiTests.dll
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.exe
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.deps.json
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.runtimeconfig.json
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.runtimeconfig.dev.json
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.dll
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\bin\Debug\net10.0\EmbedDashboard.UnifiTests.pdb
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.GeneratedMSBuildEditorConfig.editorconfig
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.AssemblyInfoInputs.cache
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.AssemblyInfo.cs
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.csproj.CoreCompileInputs.cache
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.sourcelink.json
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.dll
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\refint\EmbedDashboard.UnifiTests.dll
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.pdb
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.genruntimeconfig.cache
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\ref\EmbedDashboard.UnifiTests.dll
+\\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDas.6563BD31.Up2Date

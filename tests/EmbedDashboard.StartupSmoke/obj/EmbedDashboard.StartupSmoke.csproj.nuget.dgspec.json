@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj": {}
+    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj": {}
   },
   "projects": {
-    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-      "version": "2.27.0",
+    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+      "version": "2.28.14",
       "restore": {
-        "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
+        "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
         "projectName": "EmbedDashboard",
-        "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
+        "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
         "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-        "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\obj\\",
+        "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -414,14 +414,14 @@
         }
       }
     },
-    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj": {
+    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+        "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
         "projectName": "EmbedDashboard.StartupSmoke",
-        "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+        "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
         "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-        "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
+        "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -439,8 +439,8 @@
             "framework": "net11.0-windows7.0",
             "targetAlias": "net11.0-windows",
             "projectReferences": {
-              "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-                "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
+              "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+                "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
               }
             }
           }

@@ -260,7 +260,7 @@
           "buildTransitive/net8.0/_._": {}
         }
       },
-      "EmbedDashboard/2.27.0": {
+      "EmbedDashboard/2.28.14": {
         "type": "project",
         "framework": ".NETCoreApp,Version=v11.0",
         "dependencies": {
@@ -589,7 +589,7 @@
         "useSharedDesignerContext.txt"
       ]
     },
-    "EmbedDashboard/2.27.0": {
+    "EmbedDashboard/2.28.14": {
       "type": "project",
       "path": "../../src/EmbedDashboard/EmbedDashboard.csproj",
       "msbuildProject": "../../src/EmbedDashboard/EmbedDashboard.csproj"
@@ -597,7 +597,7 @@
   },
   "projectFileDependencyGroups": {
     "net11.0-windows": [
-      "EmbedDashboard >= 2.27.0"
+      "EmbedDashboard >= 2.28.14"
     ]
   },
   "packageFolders": {
@@ -606,11 +606,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+      "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
       "projectName": "EmbedDashboard.StartupSmoke",
-      "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+      "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
       "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-      "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
+      "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -628,8 +628,8 @@
           "framework": "net11.0-windows7.0",
           "targetAlias": "net11.0-windows",
           "projectReferences": {
-            "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-              "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
+            "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+              "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
             }
           }
         }

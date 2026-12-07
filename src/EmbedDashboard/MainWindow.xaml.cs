@@ -467,6 +467,14 @@ public string DashboardTitle { get; } =
         }
     }
 
+    private void AccessPointRow_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is DataGridRow { Item: AccessPointRow accessPoint })
+        {
+            new AccessPointDetailsWindow(accessPoint) { Owner = this }.Show();
+        }
+    }
+
     private void ReaderFilter_Changed(object sender, RoutedEventArgs e)
     {
         if (_readerView is null)

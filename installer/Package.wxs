@@ -21,7 +21,7 @@
 
     <StandardDirectory Id="ProgramFilesFolder">
       <Directory Id="ECS7Folder" Name="ECS7">
-        <Directory Id="INSTALLFOLDER" Name="TSDashboard">
+        <Directory Id="INSTALLFOLDER" Name="ECSDashboard">
           <Component Id="DashboardExecutable">
             <File Id="DashboardExe" Source="$(var.PublishDir)\EmbedDashboard.exe" KeyPath="yes">
               <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder"

@@ -1075,6 +1075,7 @@
                             <DataGrid x:Name="AccessPointsGrid"
                                       Grid.Row="3"
                                       Margin="0,8,0,0"
+                                      ToolTip="Double-click an access point row to view its full UniFi API information."
                                       AutoGenerateColumns="False"
                                       IsReadOnly="True"
                                       CanUserAddRows="False"
@@ -1086,6 +1087,11 @@
                                       RowBackground="{DynamicResource PanelSurface}"
                                       AlternatingRowBackground="{DynamicResource PanelAlternating}"
                                       BorderThickness="0">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                        <EventSetter Event="MouseDoubleClick" Handler="AccessPointRow_DoubleClick" />
+                                    </Style>
+                                </DataGrid.RowStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="95">
                                         <DataGridTextColumn.ElementStyle>

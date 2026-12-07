@@ -15,7 +15,7 @@ using var client = new HttpClient(new FakeHandler(request =>
     var path = request.RequestUri!.PathAndQuery;
     calls.Add(path);
     if (path.EndsWith("/devices?offset=0&limit=200"))
-        return Ok("""{"totalCount":2,"data":[{"features":["accessPoint"],"id":"AP_ID","ipAddress":"10.0.0.2","name":"Lobby","model":"U6","state":"ONLINE"}]}""".Replace("AP_ID", ap));
+        return Ok("""{"totalCount":2,"data":[{"features":["accessPoint"],"id":"AP_ID","ipAddress":"10.0.0.2","name":"Lobby","model":"U6","state":"ONLINE","apSpecificField":"preserved"}]}""".Replace("AP_ID", ap));
     if (path.EndsWith("/devices?offset=1&limit=200"))
         return Ok("""{"totalCount":2,"data":[{"features":["switching"]}]}""");
     if (path.Contains("/wifi/broadcasts?"))
@@ -25,7 +25,7 @@ using var client = new HttpClient(new FakeHandler(request =>
     if (path.EndsWith("/statistics/latest"))
         return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
     if (path.EndsWith($"/devices/{ap}"))
-        return Ok("""{"interfaces":{"radios":[{"frequencyGHz":2.4,"channel":6,"channelWidthMHz":20,"txPowerMode":"AUTO"},{"frequencyGHz":5,"channel":36,"channelWidthMHz":80,"txPowerMode":"CUSTOM"}]}}""");
+        return Ok("""{"interfaces":{"radios":[{"frequencyGHz":2.4,"channel":6,"channelWidthMHz":20,"txPowerMode":"AUTO"},{"frequencyGHz":5,"channel":36,"channelWidthMHz":80,"txPowerMode":"CUSTOM"}]},"hardwareRevision":"3"}""");
     throw new Exception($"Unexpected request {path}");
 }));
 
@@ -40,6 +40,14 @@ Require(device.Networks.Contains("Guests (2.4/5 GHz; VLAN N/A)") &&
         device.Networks.Contains("tag/unknown scope not resolved") &&
         !device.Networks.Contains("Scoped"), "Partial VLAN and scoped SSID handling failed.");
 Require(device.Uptime == "N/A" && result.Warnings.Count == 2, "Optional failures must be reported.");
+using (var rawData = JsonDocument.Parse(device.RawApiJson))
+{
+    Require(rawData.RootElement.GetProperty("device").GetProperty("apSpecificField").GetString() == "preserved" &&
+            rawData.RootElement.GetProperty("deviceDetails").GetProperty("hardwareRevision").GetString() == "3" &&
+            rawData.RootElement.GetProperty("latestStatistics").ValueKind == JsonValueKind.Null &&
+            rawData.RootElement.GetProperty("wifiBroadcasts")[0].GetProperty("name").GetString() == "Guests",
+        "Full UniFi endpoint data was not retained for AP details.");
+}
 Require(calls.Any(path => path.Contains("offset=1")), "Pagination did not fetch the next page.");
 
 var rangeCalls = new List<string>();
