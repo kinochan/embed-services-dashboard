@@ -4,7 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace EmbedDashboard.Models;
 
-public sealed class AccessPointRow(string ip, string name, string lastSeen, string status = "Not checked")
+public sealed class AccessPointRow(
+    string ip, string name, string lastSeen, string status = "Not checked", bool isManuallyAdded = false)
     : INotifyPropertyChanged
 {
     private string _name = name;
@@ -18,6 +19,7 @@ public sealed class AccessPointRow(string ip, string name, string lastSeen, stri
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Ip { get; } = ip;
+    public bool IsManuallyAdded { get; } = isManuallyAdded;
     public string SortKey => string.Join("", IPAddress.Parse(Ip).GetAddressBytes().Select(value => value.ToString("D3")));
 
     public string Name

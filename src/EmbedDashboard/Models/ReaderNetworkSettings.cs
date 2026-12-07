@@ -13,4 +13,4 @@ public sealed class ReaderNetworkSettings
     public List<SavedAccessPoint> KnownAccessPoints { get; set; } = [];
 }
 
-public sealed record SavedAccessPoint(string Ip, string Name, string LastSeen);
+public sealed record SavedAccessPoint(string Ip, string Name, string LastSeen, bool IsManuallyAdded = false);

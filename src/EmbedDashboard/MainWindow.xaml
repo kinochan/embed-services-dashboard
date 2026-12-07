@@ -941,7 +941,7 @@
                                                 Click="OpenUnifi_Click" />
                                         <Button x:Name="AccessPointsUnifiButton"
                                                 Content="Check UniFi"
-                                                ToolTip="Checks APs in the saved range using the UniFi connection configured in Readers."
+                                                ToolTip="Checks APs in the saved range and known AP IPs using the UniFi connection configured in Readers."
                                                 Padding="12,6"
                                                 Margin="5,0,0,0"
                                                 Click="CheckAccessPointsUnifi_Click" />
@@ -1164,8 +1164,20 @@
                                         <Button Content="Forget"
                                                 Padding="12,6"
                                                 Click="ForgetAccessPoint_Click" />
+                                        <TextBlock Text="Manual IP"
+                                                   VerticalAlignment="Center"
+                                                   Margin="8,0,4,0" />
+                                        <TextBox x:Name="AccessPointIpInput"
+                                                 Width="125"
+                                                 Margin="0,0,6,0"
+                                                 VerticalContentAlignment="Center"
+                                                 ToolTip="Manually add an IPv4 address, even when it is outside the scan range." />
+                                        <Button x:Name="AddAccessPointButton"
+                                                Content="Add IP"
+                                                Padding="12,6"
+                                                Click="AddAccessPoint_Click" />
                                     </StackPanel>
-                                    <TextBlock Text="Select an AP first. Forget removes it from the known list; a future range scan can find it again."
+                                    <TextBlock Text="Select an AP before using Continuous Ping or Forget. Manually added IPs can be outside the scan range."
                                                VerticalAlignment="Center"
                                                Margin="12,0,0,0"
                                                Foreground="{DynamicResource TextSecondary}"

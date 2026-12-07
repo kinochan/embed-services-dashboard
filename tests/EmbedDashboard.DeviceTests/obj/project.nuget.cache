@@ -1,12 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "NJVn+yeN0Cw=",
+  "dgSpecHash": "8DpqxSS7iSI=",
   "success": true,
-  "projectFilePath": "/Users/kinochan/EMBED/embed-services-dashboard/tests/EmbedDashboard.DeviceTests/EmbedDashboard.DeviceTests.csproj",
-  "expectedPackageFiles": [
-    "/Users/kinochan/.nuget/packages/microsoft.netcore.app.ref/10.0.15/microsoft.netcore.app.ref.10.0.15.nupkg.sha512",
-    "/Users/kinochan/.nuget/packages/microsoft.aspnetcore.app.ref/10.0.15/microsoft.aspnetcore.app.ref.10.0.15.nupkg.sha512",
-    "/Users/kinochan/.nuget/packages/microsoft.netcore.app.host.osx-arm64/10.0.15/microsoft.netcore.app.host.osx-arm64.10.0.15.nupkg.sha512"
-  ],
+  "projectFilePath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.DeviceTests\\EmbedDashboard.DeviceTests.csproj",
+  "expectedPackageFiles": [],
   "logs": []
 }

@@ -77,6 +77,7 @@ internal static class Program
         if (args.Contains("--access-points-only"))
         {
             CheckAccessPointUnifiRange(window);
+            CheckAccessPointHostnameFilter(window);
             window.Close();
             Console.WriteLine("Access point UniFi range smoke test passed.");
             return;
@@ -982,6 +983,22 @@ internal static class Program
                 throw new InvalidOperationException("UniFi check did not reject an unsaved range change.");
         }
         finally { start.Text = originalStart; }
+    }
+
+    private static void CheckAccessPointHostnameFilter(MainWindow main)
+    {
+        if (!MainWindow.IsExcludedAccessPointHostname("AP-STS-01") ||
+            !MainWindow.IsExcludedAccessPointHostname("unit-stp-02") ||
+            MainWindow.IsExcludedAccessPointHostname("Lobby-AP"))
+        {
+            throw new InvalidOperationException("The access point scan hostname filter is incorrect.");
+        }
+
+        if (main.FindName("AccessPointIpInput") is not TextBox ||
+            main.FindName("AddAccessPointButton") is not Button)
+        {
+            throw new InvalidOperationException("Manual access point IP controls are missing.");
+        }
     }
 
     private static void CheckServiceMonitoring()

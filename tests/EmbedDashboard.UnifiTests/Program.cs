@@ -25,7 +25,7 @@ using var client = new HttpClient(new FakeHandler(request =>
     if (path.EndsWith("/statistics/latest"))
         return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
     if (path.EndsWith($"/devices/{ap}"))
-        return Ok("""{"interfaces":{"radios":[{"frequencyGHz":2.4,"channel":6,"channelWidthMHz":20,"txPowerMode":"AUTO"},{"frequencyGHz":5,"channel":36,"channelWidthMHz":80,"txPowerMode":"HIGH"}]}}""");
+        return Ok("""{"interfaces":{"radios":[{"frequencyGHz":2.4,"channel":6,"channelWidthMHz":20,"txPowerMode":"AUTO"},{"frequencyGHz":5,"channel":36,"channelWidthMHz":80,"txPowerMode":"CUSTOM"}]}}""");
     throw new Exception($"Unexpected request {path}");
 }));
 
@@ -34,6 +34,8 @@ var result = await service.GetAccessPointsAsync(client, baseUri, site,
 Require(result.Devices.Count == 1, "Only access points should be returned.");
 var device = result.Devices[0];
 Require(device.Radio24.Contains("Ch 6") && device.Radio5.Contains("Ch 36"), "Radio bands were not parsed.");
+Require(device.Radio5.Contains("CUSTOM (dBm not exposed by documented API)"),
+    "Custom radio power must explain that the documented API omits its dBm value.");
 Require(device.Networks.Contains("Guests (2.4/5 GHz; VLAN N/A)") &&
         device.Networks.Contains("tag/unknown scope not resolved") &&
         !device.Networks.Contains("Scoped"), "Partial VLAN and scoped SSID handling failed.");

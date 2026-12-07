@@ -148,7 +148,8 @@ public string DashboardTitle { get; } =
 
                 if (!AccessPointRows.Any(row => row.Ip == savedAp.Ip))
                 {
-                    AccessPointRows.Add(new AccessPointRow(savedAp.Ip, savedAp.Name, savedAp.LastSeen));
+                    AccessPointRows.Add(new AccessPointRow(
+                        savedAp.Ip, savedAp.Name, savedAp.LastSeen, isManuallyAdded: savedAp.IsManuallyAdded));
                 }
             }
         }
@@ -681,6 +682,41 @@ public string DashboardTitle { get; } =
         }
     }
 
+    private void AddAccessPoint_Click(object sender, RoutedEventArgs e)
+    {
+        var ip = AccessPointIpInput.Text.Trim();
+        if (!PingMonitorService.IsCanonicalIpv4(ip))
+        {
+            AccessPointsStatusText.Text = "Enter a canonical IPv4 address to add an access point.";
+            return;
+        }
+
+        if (AccessPointRows.Any(row => string.Equals(row.Ip, ip, StringComparison.OrdinalIgnoreCase)))
+        {
+            AccessPointsStatusText.Text = $"{ip} is already in the access point list.";
+            return;
+        }
+
+        var row = new AccessPointRow(ip, "", "", isManuallyAdded: true);
+        var previousKnownAccessPoints = _readerNetworkSettings.KnownAccessPoints;
+        AccessPointRows.Add(row);
+        try
+        {
+            SaveReaderNetworkSettings();
+            UpdateAccessPointCounts();
+            AccessPointIpInput.Clear();
+            AccessPointsStatusText.Text =
+                $"Added {ip}. It will be included in pings and UniFi checks even outside the scan range.";
+        }
+        catch (Exception exception)
+        {
+            AccessPointRows.Remove(row);
+            _readerNetworkSettings.KnownAccessPoints = previousKnownAccessPoints;
+            UpdateAccessPointCounts();
+            AccessPointsStatusText.Text = $"Could not add {ip}: {exception.Message}";
+        }
+    }
+
     private void EventFilter_Changed(object sender, RoutedEventArgs e) =>
         _eventView?.Refresh();
 
@@ -1005,6 +1041,7 @@ public string DashboardTitle { get; } =
         try
         {
             addresses = PingMonitorService.GetIpv4Range(rangeStart, rangeEnd)
+                .Concat(AccessPointRows.Select(row => row.Ip))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         catch (ArgumentException exception)
@@ -1052,7 +1089,7 @@ public string DashboardTitle { get; } =
             foreach (var row in AccessPointRows)
             {
                 row.Unifi = null;
-                row.UnifiMatch = addresses.Contains(row.Ip) ? "Not in UniFi" : "Outside range";
+                row.UnifiMatch = "Not in UniFi";
             }
 
             var added = false;
@@ -1099,7 +1136,7 @@ public string DashboardTitle { get; } =
             var warnings = notes.Count > 0 ? $" Warnings: {string.Join("; ", notes)}" : "";
             AccessPointsUnifiStatusText.Text =
                 $"UniFi checked at {DateTime.Now:HH:mm:ss}; site {result.SiteId}. " +
-                $"{result.Devices.Count} AP(s) in the saved range. Matches use IP and are not identity verification.{tls}{warnings}";
+                $"{result.Devices.Count} AP(s) matched by IP. Matches are not identity verification.{tls}{warnings}";
         }
         catch (Exception exception)
         {
@@ -1488,7 +1525,8 @@ public string DashboardTitle { get; } =
             $"Scanning {_readerNetworkSettings.RangeStart} - {_readerNetworkSettings.RangeEnd} ({addresses.Length} addresses)...";
         try
         {
-            var historyErrors = await UpdateAccessPointsFromPingAsync(addresses, fullScan: true);
+            var historyErrors = await UpdateAccessPointsFromPingAsync(
+                addresses, fullScan: true, rangeAddresses: range.ToHashSet(StringComparer.OrdinalIgnoreCase));
             _accessPointRangeScanned = true;
             var historyNote = historyErrors.Count > 0
                 ? $" History save errors: {string.Join("; ", historyErrors)}"
@@ -1554,7 +1592,8 @@ public string DashboardTitle { get; } =
 
     private async Task<IReadOnlyList<string>> UpdateAccessPointsFromPingAsync(
         IReadOnlyList<string> addresses,
-        bool fullScan)
+        bool fullScan,
+        IReadOnlySet<string>? rangeAddresses = null)
     {
         var results = await _pingMonitor.PingAsync(addresses, lookupNames: fullScan);
         var byIp = AccessPointRows.ToDictionary(row => row.Ip, StringComparer.OrdinalIgnoreCase);
@@ -1564,6 +1603,23 @@ public string DashboardTitle { get; } =
         var previouslyScanned = _accessPointRangeScanned;
         foreach (var result in results)
         {
+            if (fullScan &&
+                rangeAddresses?.Contains(result.Ip) == true &&
+                IsExcludedAccessPointHostname(result.HostName))
+            {
+                if (!byIp.TryGetValue(result.Ip, out var existing) || !existing.IsManuallyAdded)
+                {
+                    if (existing is not null)
+                    {
+                        AccessPointRows.Remove(existing);
+                        byIp.Remove(result.Ip);
+                        changed = true;
+                    }
+
+                    continue;
+                }
+            }
+
             if (!byIp.TryGetValue(result.Ip, out var row))
             {
                 if (!result.Online)
@@ -1630,6 +1686,10 @@ public string DashboardTitle { get; } =
         return historyErrors;
     }
 
+    internal static bool IsExcludedAccessPointHostname(string hostname) =>
+        hostname.Contains("STS", StringComparison.OrdinalIgnoreCase) ||
+        hostname.Contains("STP", StringComparison.OrdinalIgnoreCase);
+
     private string? RecordAccessPointHistory(
         AccessPointRow accessPoint,
         string oldStatus,
@@ -1660,7 +1720,7 @@ public string DashboardTitle { get; } =
     {
         _readerNetworkSettings.KnownAccessPoints = AccessPointRows
             .OrderBy(row => row.SortKey, StringComparer.Ordinal)
-            .Select(row => new SavedAccessPoint(row.Ip, row.Name, row.LastSeen))
+            .Select(row => new SavedAccessPoint(row.Ip, row.Name, row.LastSeen, row.IsManuallyAdded))
             .ToList();
         _readerNetworkSettingsStore.Save(_readerNetworkSettings);
     }

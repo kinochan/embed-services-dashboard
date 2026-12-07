@@ -175,6 +175,11 @@ public sealed partial class UnifiNetworkClient
                 var channel = OptionalNumber(radio, "channel", "0");
                 var width = OptionalNumber(radio, "channelWidthMHz", "0");
                 var power = OptionalString(radio, "txPowerMode");
+                if (string.Equals(power, "CUSTOM", StringComparison.OrdinalIgnoreCase))
+                {
+                    power = "CUSTOM (dBm not exposed by documented API)";
+                }
+
                 var text = $"Ch {channel} · {width} MHz · power {power}";
                 if (!bands.TryGetValue(frequency, out var values))
                 {
