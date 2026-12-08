@@ -473,7 +473,8 @@ public string DashboardTitle { get; } =
     {
         var contextMenu = new ContextMenu();
         contextMenu.Items.Add(CreateMenuItem("Ping", PingReader_Click));
-        contextMenu.Items.Add(CreateMenuItem("Ping and SQL Refresh", PingAndSqlRefreshReader_Click));
+        contextMenu.Items.Add(CreateMenuItem("Ping and SQL Check", PingAndSqlRefreshReader_Click));
+        contextMenu.Items.Add(CreateMenuItem("Ping and UniFi Check", PingAndUnifiCheckReader_Click));
         contextMenu.Items.Add(new Separator());
         contextMenu.Items.Add(CreateMenuItem("Full Refresh", RefreshReaders_Click));
         contextMenu.Items.Add(new Separator());
@@ -504,6 +505,14 @@ public string DashboardTitle { get; } =
         }
     }
 
+    private async void PingAndUnifiCheckReader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: DataGridRow { Item: ReaderRow reader } })
+        {
+            await PingAndCheckReaderUnifiAsync(reader);
+        }
+    }
+
     private void ReaderDetailsMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: DataGridRow { Item: ReaderRow reader } })
@@ -514,6 +523,168 @@ public string DashboardTitle { get; } =
 
     private void ShowReaderDetails(ReaderRow reader) =>
         new ReaderDetailsWindow(reader, _readerDatabaseName) { Owner = this }.Show();
+
+    private async Task PingAndCheckReaderUnifiAsync(ReaderRow reader)
+    {
+        if (_readerLoadBusy || !ReaderRows.Contains(reader))
+        {
+            ReadersStatusText.Text = "Wait for the reader list refresh to complete before checking a reader.";
+            return;
+        }
+
+        await RefreshReaderPingAsync(reader);
+        if (_readerLoadBusy || !ReaderRows.Contains(reader))
+        {
+            return;
+        }
+
+        await CheckReaderUnifiAsync(reader);
+    }
+
+    private async Task CheckReaderUnifiAsync(ReaderRow reader)
+    {
+        var label = string.IsNullOrWhiteSpace(reader.Description) ? reader.Ip : reader.Description;
+        if (_readerLoadBusy || !ReaderRows.Contains(reader))
+        {
+            ReadersStatusText.Text = "Wait for the reader list refresh to complete before checking a reader.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reader.ReaderId))
+        {
+            ClearReaderUnifiDetails(reader, "No reader unit");
+            UnifiStatusText.Text = $"{label} has no reader unit to check with UniFi.";
+            ReadersStatusText.Text = $"{label} has no reader unit to check with UniFi.";
+            return;
+        }
+
+        var ip = reader.Ip.Trim();
+        if (!PingMonitorService.IsCanonicalIpv4(ip))
+        {
+            ClearReaderUnifiDetails(reader, "Invalid reader IP");
+            UnifiStatusText.Text = $"Cannot check UniFi for {label}: no valid IPv4 address is available.";
+            ReadersStatusText.Text = $"Cannot check UniFi for {label}: no valid IPv4 address is available.";
+            return;
+        }
+
+        var duplicateIpCount = ReaderRows.Count(candidate =>
+            !string.IsNullOrWhiteSpace(candidate.ReaderId) &&
+            PingMonitorService.IsCanonicalIpv4(candidate.Ip.Trim()) &&
+            string.Equals(candidate.Ip.Trim(), ip, StringComparison.OrdinalIgnoreCase));
+        if (duplicateIpCount > 1)
+        {
+            ClearReaderUnifiDetails(reader, "Duplicate reader IP");
+            UnifiStatusText.Text = $"Cannot check UniFi for {label}: {ip} is assigned to multiple readers.";
+            ReadersStatusText.Text = $"Cannot check UniFi for {label}: {ip} is assigned to multiple readers.";
+            return;
+        }
+
+        if (_unifiCheckBusy)
+        {
+            ReadersStatusText.Text = "A UniFi check is already running.";
+            return;
+        }
+
+        if (!_readerRowRefreshes.Add(reader))
+        {
+            ReadersStatusText.Text = $"A refresh is already running for {label}.";
+            return;
+        }
+
+        try
+        {
+            if (!TryGetUnifiConnection(out var connection, out var error))
+            {
+                UnifiStatusText.Text = error;
+                ReadersStatusText.Text = $"Ping status for {label}: {reader.Online}. {error}";
+                return;
+            }
+
+            var generation = _readerGeneration;
+            var networkScope = GetReaderUnifiScope();
+            var originText = UnifiOriginInput.Text;
+            var siteText = UnifiSiteInput.Text;
+            var fingerprintText = UnifiFingerprintInput.Text;
+            var skipVerification = SkipUnifiCertificateValidation.IsChecked;
+            var encryptedKey = _readerNetworkSettings.EncryptedApiKey;
+            _unifiCheckBusy = true;
+            CheckUnifiButton.IsEnabled = false;
+            ClearReaderUnifiDetails(reader, string.Empty);
+            UnifiStatusText.Text = $"Checking {label} ({ip}) with UniFi...";
+
+            try
+            {
+                var result = await _unifiNetworkClient.CheckClientsAsync(
+                    connection.Origin,
+                    connection.ApiKey,
+                    connection.Site,
+                    [ip],
+                    connection.Fingerprint,
+                    connection.SkipCertificateValidation);
+                if (generation != _readerGeneration ||
+                    networkScope != GetReaderUnifiScope() ||
+                    originText != UnifiOriginInput.Text ||
+                    siteText != UnifiSiteInput.Text ||
+                    fingerprintText != UnifiFingerprintInput.Text ||
+                    skipVerification != SkipUnifiCertificateValidation.IsChecked ||
+                    encryptedKey != _readerNetworkSettings.EncryptedApiKey ||
+                    !ReaderRows.Contains(reader) ||
+                    !string.Equals(reader.Ip.Trim(), ip, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        "Reader, UniFi, or SQL settings changed during the check. Results were discarded.");
+                }
+
+                var match = result.Results.SingleOrDefault(item =>
+                    string.Equals(item.Ip, ip, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("UniFi returned no result for this reader.");
+                reader.UnifiStatus = match.Status;
+                reader.UnifiAp = match.AccessPoint;
+                reader.UnifiMac = match.MacAddress;
+                reader.UnifiApUptime = match.AccessPointUptime;
+                reader.UnifiApRetries = match.RadioRetries;
+                var certificateNote = connection.SkipCertificateValidation
+                    ? " Certificate unverified."
+                    : string.Empty;
+                var healthNote = string.IsNullOrWhiteSpace(match.HealthError)
+                    ? string.Empty
+                    : $" AP health error: {match.HealthError}";
+                UnifiStatusText.Text =
+                    $"Checked {label} at {DateTime.Now:HH:mm:ss}; site {result.SiteId}.{certificateNote}" +
+                    $" IP matches are unverified; not found does not mean offline.{healthNote}";
+                ReadersStatusText.Text = $"Ping status for {label}: {reader.Online}. UniFi: {match.Status}.";
+            }
+            catch (Exception exception)
+            {
+                if (ReaderRows.Contains(reader))
+                {
+                    ClearReaderUnifiDetails(reader, "Check failed");
+                }
+
+                UnifiStatusText.Text =
+                    $"UniFi check for {label} failed: {exception.Message} Check the local URL, API key and certificate.";
+                ReadersStatusText.Text = $"Ping status for {label}: {reader.Online}. UniFi check failed: {exception.Message}";
+            }
+            finally
+            {
+                _unifiCheckBusy = false;
+                CheckUnifiButton.IsEnabled = true;
+            }
+        }
+        finally
+        {
+            _readerRowRefreshes.Remove(reader);
+        }
+    }
+
+    private static void ClearReaderUnifiDetails(ReaderRow reader, string status)
+    {
+        reader.UnifiStatus = status;
+        reader.UnifiAp = string.Empty;
+        reader.UnifiMac = string.Empty;
+        reader.UnifiApUptime = string.Empty;
+        reader.UnifiApRetries = string.Empty;
+    }
 
     private async Task RefreshReaderAndPingAsync(ReaderRow reader)
     {

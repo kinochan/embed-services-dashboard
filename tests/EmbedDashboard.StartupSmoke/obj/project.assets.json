@@ -260,7 +260,7 @@
           "buildTransitive/net8.0/_._": {}
         }
       },
-      "EmbedDashboard/2.28.14": {
+      "EmbedDashboard/2.29.1": {
         "type": "project",
         "framework": ".NETCoreApp,Version=v11.0",
         "dependencies": {
@@ -589,7 +589,7 @@
         "useSharedDesignerContext.txt"
       ]
     },
-    "EmbedDashboard/2.28.14": {
+    "EmbedDashboard/2.29.1": {
       "type": "project",
       "path": "../../src/EmbedDashboard/EmbedDashboard.csproj",
       "msbuildProject": "../../src/EmbedDashboard/EmbedDashboard.csproj"
@@ -597,7 +597,7 @@
   },
   "projectFileDependencyGroups": {
     "net11.0-windows": [
-      "EmbedDashboard >= 2.28.14"
+      "EmbedDashboard >= 2.29.1"
     ]
   },
   "packageFolders": {
@@ -628,8 +628,8 @@
           "framework": "net11.0-windows7.0",
           "targetAlias": "net11.0-windows",
           "projectReferences": {
-            "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-              "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
+            "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+              "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
             }
           }
         }

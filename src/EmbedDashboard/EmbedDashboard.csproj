@@ -10,7 +10,7 @@
     <ApplicationIcon>..\..\dashboard.ico</ApplicationIcon>
     <Product>EMBED Dashboard</Product>
     <Title>EMBED Dashboard</Title>
-    <Version>2.29.1</Version>
+    <Version>2.29.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 

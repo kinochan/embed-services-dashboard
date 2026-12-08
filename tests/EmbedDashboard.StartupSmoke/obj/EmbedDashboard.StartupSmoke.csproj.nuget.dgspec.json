@@ -4,14 +4,14 @@
     "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj": {}
   },
   "projects": {
-    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-      "version": "2.28.14",
+    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+      "version": "2.29.1",
       "restore": {
-        "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
+        "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
         "projectName": "EmbedDashboard",
-        "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
+        "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj",
         "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-        "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\obj\\",
+        "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -439,8 +439,8 @@
             "framework": "net11.0-windows7.0",
             "targetAlias": "net11.0-windows",
             "projectReferences": {
-              "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-                "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
+              "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+                "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
               }
             }
           }

@@ -873,7 +873,7 @@
                             <DataGrid x:Name="ReadersGrid"
                                       Grid.Row="4"
                                       Margin="0,8,0,0"
-                                      ToolTip="Right-click a reader row for ping, SQL refresh, full refresh, or details."
+                                      ToolTip="Right-click a reader row for ping, SQL and UniFi checks, full refresh, or details."
                                       AutoGenerateColumns="False"
                                       IsReadOnly="True"
                                       CanUserAddRows="False"

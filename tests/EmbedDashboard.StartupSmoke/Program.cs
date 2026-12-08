@@ -88,7 +88,7 @@ internal static class Program
         {
             CheckReaderDetails(window);
             window.Close();
-            Console.WriteLine("Reader details smoke test passed.");
+            Console.WriteLine("Reader row actions smoke test passed.");
             return;
         }
 
@@ -1153,9 +1153,9 @@ internal static class Program
             PumpLayout(host);
             var menuItems = contextMenu.Items.OfType<MenuItem>().ToArray();
             if (!menuItems.Select(item => item.Header?.ToString()).SequenceEqual(
-                    new[] { "Ping", "Ping and SQL Refresh", "Full Refresh", "Details" }))
+                    new[] { "Ping", "Ping and SQL Check", "Ping and UniFi Check", "Full Refresh", "Details" }))
             {
-                throw new InvalidOperationException("The reader menu must provide the four refresh and details actions.");
+                throw new InvalidOperationException("The reader menu must provide the five refresh and details actions.");
             }
 
             var pingItem = menuItems.Single(item => item.Header?.ToString() == "Ping");
@@ -1171,6 +1171,18 @@ internal static class Program
                 invalidIpReader.UnifiStatus != "UniFi unchanged")
             {
                 throw new InvalidOperationException("Per-reader refresh must update only the selected reader's ping status.");
+            }
+
+            contextMenu.IsOpen = true;
+            PumpLayout(host);
+            menuItems.Single(item => item.Header?.ToString() == "Ping and UniFi Check")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            contextMenu.IsOpen = false;
+            if (invalidIpReader.Online != "Bad IP" ||
+                invalidIpReader.UnifiStatus != "Invalid reader IP" ||
+                reader.UnifiStatus != "Matched")
+            {
+                throw new InvalidOperationException("Per-reader UniFi checks must reject invalid IPs and update only that reader.");
             }
 
             contextMenu.IsOpen = true;

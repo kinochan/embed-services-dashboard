@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v11.0": {
-      "EmbedDashboard/2.28.14": {
+      "EmbedDashboard/2.29.1": {
         "dependencies": {
           "Microsoft.Data.SqlClient": "8.0.0",
           "System.Management": "11.0.0",
@@ -260,7 +260,7 @@
     }
   },
   "libraries": {
-    "EmbedDashboard/2.28.14": {
+    "EmbedDashboard/2.29.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
