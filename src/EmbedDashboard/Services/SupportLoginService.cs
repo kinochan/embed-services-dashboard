@@ -2,7 +2,6 @@ using System;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using Microsoft.Data.SqlClient;
-
 namespace EmbedDashboard.Services;
 
 public class SupportLoginService
@@ -10,21 +9,17 @@ public class SupportLoginService
     private readonly string _sqlServer;
     private readonly string _database;
     private readonly Dispatcher _dispatcher;
-
     public event Action<string>? StatusChanged;
-
     public SupportLoginService(string sqlServer, string database, Dispatcher dispatcher)
     {
         _sqlServer = sqlServer;
         _database = database;
         _dispatcher = dispatcher;
     }
-
     public void CheckUserExists(string userName)
     {
         var fullUserName = "EMBED " + userName;
         var checkQuery = $@"SELECT COUNT(*) FROM [dbo].[Users] WHERE [User_Name] = '{fullUserName.Replace("'", "''")}'";
-
         _ = Task.Run(() =>
         {
             try
@@ -38,7 +33,6 @@ public class SupportLoginService
                     ConnectTimeout = 5,
                     ApplicationName = "EMBED Dashboard"
                 };
-
                 using (var connection = new SqlConnection(builder.ConnectionString))
                 {
                     connection.Open();
@@ -68,13 +62,11 @@ public class SupportLoginService
             }
         });
     }
-
     public async Task CreateOrUpdateUserAsync(string userName, string passwordHash)
     {
         try
         {
             StatusChanged?.Invoke("Applying support login...");
-
             await Task.Run(() =>
             {
                 try
@@ -88,30 +80,26 @@ public class SupportLoginService
                         ConnectTimeout = 5,
                         ApplicationName = "EMBED Dashboard"
                     };
-
                     using (var connection = new SqlConnection(builder.ConnectionString))
                     {
                         connection.Open();
-
                         // STEP 1: Pull location_id from database
                         int locationId = 0;
-                        var locationQuery = "SELECT TOP 1 [Location_id] FROM [dbo].[Users] WHERE [User_Name] LIKE 'EMBED%' AND [Location_id] IS NOT NULL ORDER BY [User_Id]";
-                        
+                        var locationQuery = "SELECT TOP 1 [Location_id] FROM [dbo].[Users] WHERE [User_Name] LIKE 'EMBED%' AND [Location_id] IS NOT NULL ORDER BY [User_Id]";                      
                         using (var locCommand = new SqlCommand(locationQuery, connection))
                         {
                             var locResult = locCommand.ExecuteScalar();
                             if (locResult != null && locResult != DBNull.Value)
                             {
-                                                                // Location_id might come as byte or int from SQL
-                                if (locResult is byte b)
-                                    locationId = (int)b;
-                                else if (locResult is int i)
+                         // Location_id might come as byte or int from SQL
+                         //       if (locResult is byte b)
+                           //         locationId = (int)b;
+                                if (locResult is int i)
                                     locationId = i;
                                 else
                                     locationId = Convert.ToInt32(locResult);
                             }
                         }
-
                         if (locationId == 0)
                         {
                             _dispatcher.Invoke(() =>
@@ -120,12 +108,10 @@ public class SupportLoginService
                             });
                             return;
                         }
-
                         // Now check if user exists
                         string fullUserName = "EMBED " + userName;
                         var checkQuery = $@"SELECT User_Id FROM [dbo].[Users] WHERE [User_Name] = '{fullUserName.Replace("'", "''")}'";
                         int? userId = null;
-
                         using (var command = new SqlCommand(checkQuery, connection))
                         {
                             var result = command.ExecuteScalar();
@@ -139,10 +125,8 @@ public class SupportLoginService
                                     userId = Convert.ToInt32(result);
                             }
                         }
-
                         string updateQuery;
                         bool isUpdate = false;
-                        
                         if (userId.HasValue)
                         {
                             // STEP 2: Update existing user
@@ -156,7 +140,6 @@ public class SupportLoginService
                             int userGroupId = 0;
                             int userDisabled = 0;
                             int exported = 0;
-                            
                             using (var templateCommand = new SqlCommand(templateQuery, connection))
                             {
                                 using (var reader = templateCommand.ExecuteReader())
@@ -169,17 +152,14 @@ public class SupportLoginService
                                     }
                                 }
                             }
-
                             // Build the INSERT with locationId
                             updateQuery = "INSERT INTO [dbo].[Users] ([User_Name], [Password_Hash], [User_Type], [User_Group_Id], [User_Disabled], [Deleted], [Location_id], [Exported], [Last_Modified]) " +
                                 $"VALUES ('{fullUserName.Replace("'", "''")}', '{passwordHash}', 1, {userGroupId}, {userDisabled}, 0, {locationId}, {exported}, GETUTCDATE())";
                         }
-
                         using (var command = new SqlCommand(updateQuery, connection))
                         {
                             command.ExecuteNonQuery();
                         }
-
                         _dispatcher.Invoke(() =>
                         {
                             string message = $"Success! Support login '{fullUserName}' has been " +
@@ -203,7 +183,3 @@ public class SupportLoginService
         }
     }
 }
-
-
-
-
