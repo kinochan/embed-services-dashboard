@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _systemThemeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _accessPointTimer = new();
     private readonly Dictionary<string, string> _previousStatuses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<ReaderRow> _readerRowRefreshes = [];
     private HashSet<string> _disabledServiceMonitoring = new(StringComparer.OrdinalIgnoreCase);
     private string? _serviceMonitoringLoadError;
     private ICollectionView? _serviceView;
@@ -64,6 +65,7 @@ public partial class MainWindow : Window
     private ReaderNetworkSettings _readerNetworkSettings = new();
     private string? _readerSettingsLoadError;
     private string _readerDatabaseName = string.Empty;
+    private string _readerServerName = string.Empty;
     private int _readerGeneration;
 
     public ObservableCollection<ServiceRow> Services { get; } =
@@ -463,7 +465,201 @@ public string DashboardTitle { get; } =
     {
         if (sender is DataGridRow { Item: ReaderRow reader })
         {
-            new ReaderDetailsWindow(reader, _readerDatabaseName) { Owner = this }.Show();
+            ShowReaderDetails(reader);
+        }
+    }
+
+    private void ReadersGrid_LoadingRow(object sender, DataGridRowEventArgs e)
+    {
+        var contextMenu = new ContextMenu();
+        contextMenu.Items.Add(CreateMenuItem("Ping", PingReader_Click));
+        contextMenu.Items.Add(CreateMenuItem("Ping and SQL Refresh", PingAndSqlRefreshReader_Click));
+        contextMenu.Items.Add(new Separator());
+        contextMenu.Items.Add(CreateMenuItem("Full Refresh", RefreshReaders_Click));
+        contextMenu.Items.Add(new Separator());
+        contextMenu.Items.Add(CreateMenuItem("Details", ReaderDetailsMenu_Click));
+        e.Row.ContextMenu = contextMenu;
+
+        MenuItem CreateMenuItem(string header, RoutedEventHandler handler)
+        {
+            var item = new MenuItem { Header = header, Tag = e.Row };
+            item.Click += handler;
+            return item;
+        }
+    }
+
+    private async void PingReader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: DataGridRow { Item: ReaderRow reader } })
+        {
+            await RefreshReaderPingAsync(reader);
+        }
+    }
+
+    private async void PingAndSqlRefreshReader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: DataGridRow { Item: ReaderRow reader } })
+        {
+            await RefreshReaderAndPingAsync(reader);
+        }
+    }
+
+    private void ReaderDetailsMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: DataGridRow { Item: ReaderRow reader } })
+        {
+            ShowReaderDetails(reader);
+        }
+    }
+
+    private void ShowReaderDetails(ReaderRow reader) =>
+        new ReaderDetailsWindow(reader, _readerDatabaseName) { Owner = this }.Show();
+
+    private async Task RefreshReaderAndPingAsync(ReaderRow reader)
+    {
+        var label = string.IsNullOrWhiteSpace(reader.Description) ? reader.Ip : reader.Description;
+        if (_readerLoadBusy)
+        {
+            ReadersStatusText.Text = "Wait for the full reader refresh to complete before refreshing a reader.";
+            return;
+        }
+
+        if (!ReaderRows.Contains(reader))
+        {
+            ReadersStatusText.Text = "This reader is no longer in the list. Use Full Refresh.";
+            return;
+        }
+
+        var server = SqlServerInput.Text.Trim();
+        if (!string.Equals(server, _readerServerName, StringComparison.OrdinalIgnoreCase))
+        {
+            ReadersStatusText.Text = "The SQL Server changed. Use Full Refresh before refreshing this reader.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reader.SwiperId))
+        {
+            ReadersStatusText.Text = $"Cannot identify the SQL record for {label}. Use Full Refresh.";
+            return;
+        }
+
+        if (!_readerRowRefreshes.Add(reader))
+        {
+            ReadersStatusText.Text = $"A refresh is already running for {label}.";
+            return;
+        }
+
+        var generation = _readerGeneration;
+        var database = _readerDatabaseName;
+        ReadersStatusText.Text = $"Refreshing {label} from SQL...";
+        try
+        {
+            var result = await Task.Run(() =>
+                _readerDashboardService.ReadReader(server, database, reader.SwiperId, reader.LocationId));
+            if (_readerLoadBusy || generation != _readerGeneration ||
+                !string.Equals(SqlServerInput.Text.Trim(), server, StringComparison.OrdinalIgnoreCase) ||
+                !ReaderRows.Contains(reader))
+            {
+                ReadersStatusText.Text = $"The reader list or SQL Server changed while refreshing {label}; the result was discarded.";
+                return;
+            }
+
+            if (result.Row is not { } refreshedReader)
+            {
+                ReadersStatusText.Text =
+                    $"{label} was not found in SQL database {result.Database}. Use Full Refresh to reload the list.";
+                return;
+            }
+
+            var index = ReaderRows.IndexOf(reader);
+            if (string.Equals(reader.ReaderId, refreshedReader.ReaderId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(reader.Ip, refreshedReader.Ip, StringComparison.OrdinalIgnoreCase))
+            {
+                refreshedReader.Online = reader.Online;
+                refreshedReader.UnifiStatus = reader.UnifiStatus;
+                refreshedReader.UnifiAp = reader.UnifiAp;
+                refreshedReader.UnifiMac = reader.UnifiMac;
+                refreshedReader.UnifiApUptime = reader.UnifiApUptime;
+                refreshedReader.UnifiApRetries = reader.UnifiApRetries;
+            }
+
+            _readerDatabaseName = result.Database;
+            ReaderRows[index] = refreshedReader;
+            _readerView?.Refresh();
+            UpdateReaderVisibleCount();
+            _readerRowRefreshes.Remove(reader);
+            await RefreshReaderPingAsync(refreshedReader);
+        }
+        catch (Exception exception)
+        {
+            ReadersStatusText.Text = $"Could not refresh {label} from SQL: {exception.Message}";
+        }
+        finally
+        {
+            _readerRowRefreshes.Remove(reader);
+        }
+    }
+
+    private async Task RefreshReaderPingAsync(ReaderRow reader)
+    {
+        var label = string.IsNullOrWhiteSpace(reader.Description) ? reader.Ip : reader.Description;
+        if (_readerLoadBusy)
+        {
+            ReadersStatusText.Text = "Wait for the reader list refresh to complete before refreshing a reader.";
+            return;
+        }
+
+        if (!ReaderRows.Contains(reader))
+        {
+            ReadersStatusText.Text = "This reader is no longer in the list. Refresh the reader list.";
+            return;
+        }
+
+        if (!_readerRowRefreshes.Add(reader))
+        {
+            ReadersStatusText.Text = $"A refresh is already running for {label}.";
+            return;
+        }
+
+        var ip = reader.Ip.Trim();
+        try
+        {
+            if (!PingMonitorService.IsCanonicalIpv4(ip))
+            {
+                reader.Online = string.IsNullOrWhiteSpace(ip) ? string.Empty : "Bad IP";
+                UpdateReaderOnlineNote();
+                ReadersStatusText.Text = $"Cannot refresh {label}: no valid IPv4 address is available.";
+                return;
+            }
+
+            reader.Online = "Checking...";
+            ReadersStatusText.Text = $"Pinging {label} ({ip})...";
+            var result = (await _pingMonitor.PingAsync([ip], lookupNames: false))
+                .SingleOrDefault(ping => string.Equals(ping.Ip, ip, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("The ping service returned no result for this reader.");
+            if (!ReaderRows.Contains(reader))
+            {
+                ReadersStatusText.Text = $"The reader list changed while refreshing {label}; the result was discarded.";
+                return;
+            }
+
+            reader.Online = result.Online ? "Online" : "No reply";
+            UpdateReaderOnlineNote();
+            ReadersStatusText.Text = $"Refreshed {label} ({ip}): {reader.Online} at {DateTime.Now:HH:mm:ss}.";
+        }
+        catch (Exception exception)
+        {
+            if (ReaderRows.Contains(reader))
+            {
+                reader.Online = "Unknown";
+                UpdateReaderOnlineNote();
+            }
+
+            ReadersStatusText.Text = $"Could not refresh {label} ({ip}): {exception.Message}";
+        }
+        finally
+        {
+            _readerRowRefreshes.Remove(reader);
         }
     }
 
@@ -855,6 +1051,7 @@ public string DashboardTitle { get; } =
             }
 
             _readerDatabaseName = dashboard.Database;
+            _readerServerName = server;
             _readerGeneration++;
             _readersLoaded = true;
             ReadersSwiperCount.Text = dashboard.ActiveSwipers.ToString(CultureInfo.InvariantCulture);
@@ -918,8 +1115,6 @@ public string DashboardTitle { get; } =
         {
             var pings = await _pingMonitor.PingAsync(ips, lookupNames: false);
             var byIp = pings.ToDictionary(result => result.Ip, StringComparer.OrdinalIgnoreCase);
-            var online = 0;
-            var offline = 0;
             foreach (var row in ReaderRows)
             {
                 var ip = row.Ip.Trim();
@@ -941,26 +1136,26 @@ public string DashboardTitle { get; } =
                 {
                     row.Online = "No reply";
                 }
-
-                if (!row.Retired)
-                {
-                    if (row.Online == "Online")
-                    {
-                        online++;
-                    }
-                    else
-                    {
-                        offline++;
-                    }
-                }
             }
 
-            ReadersOnlineNote.Text = $"{online} online · {offline} no reply";
+            UpdateReaderOnlineNote();
         }
         catch (Exception exception)
         {
             ReadersOnlineNote.Text = $"ping failed: {exception.Message}";
         }
+    }
+
+    private void UpdateReaderOnlineNote()
+    {
+        var activeReaders = ReaderRows
+            .Where(row => !row.Retired &&
+                          !string.IsNullOrWhiteSpace(row.ReaderId) &&
+                          !string.IsNullOrWhiteSpace(row.Ip))
+            .ToArray();
+        var online = activeReaders.Count(row => row.Online == "Online");
+        var offline = activeReaders.Length - online;
+        ReadersOnlineNote.Text = $"{online} online · {offline} no reply";
     }
 
     private bool IsReaderVisible(object item)

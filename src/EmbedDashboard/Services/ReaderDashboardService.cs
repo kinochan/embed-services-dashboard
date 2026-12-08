@@ -97,6 +97,37 @@ public sealed class ReaderDashboardService
             $"No online database on '{server}' contains Swiper_Units, Reader_Units, Game_Swipers, and Game_Master_List.");
     }
 
+    public (string Database, ReaderRow? Row) ReadReader(
+        string server, string database, string swiperId, string locationId)
+    {
+        if (string.IsNullOrWhiteSpace(database))
+        {
+            throw new ArgumentException("Load the reader list before refreshing a reader from SQL.", nameof(database));
+        }
+
+        using var connection = CreateConnection(server, database);
+        connection.Open();
+        if (!HasReaderTables(connection))
+        {
+            throw new InvalidOperationException(
+                $"Database '{database}' no longer contains the EMBED reader tables.");
+        }
+
+        var snapshot = new ReaderDatabaseSnapshot(database, ReadSwipers(connection), ReadReaders(connection));
+        var matches = BuildDashboard(snapshot).Rows
+            .Where(row =>
+                string.Equals(row.SwiperId, swiperId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(row.LocationId, locationId, StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToArray();
+        if (matches.Length > 1)
+        {
+            throw new InvalidOperationException("More than one reader row matches this swiper and location.");
+        }
+
+        return (database, matches.SingleOrDefault());
+    }
+
     public static ReaderDashboardLoad BuildDashboard(ReaderDatabaseSnapshot snapshot)
     {
         var readerBySwiper = new Dictionary<string, ReaderUnit>(StringComparer.OrdinalIgnoreCase);
@@ -125,7 +156,8 @@ public sealed class ReaderDashboardService
                 swiper.Paused == 1 ? "Yes" : "No",
                 swiper.LastComms?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? string.Empty,
                 swiper.Retired,
-                locationId: swiper.LocationId));
+                locationId: swiper.LocationId,
+                swiperId: swiper.SwiperId));
         }
 
         var attachedReaders = snapshot.Readers

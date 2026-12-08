@@ -1074,6 +1074,15 @@ internal static class Program
 
     private static void CheckReaderDetails(MainWindow main)
     {
+        var dashboard = ReaderDashboardService.BuildDashboard(new ReaderDatabaseSnapshot(
+            "test-database",
+            [new ReaderSwiper("swiper-1", "location-1", "game-1", 0, null, "Test reader", false)],
+            [new ReaderUnit("reader-1", "swiper-1", "location-1", "192.0.2.1", "STS")]));
+        if (dashboard.Rows.Single().SwiperId != "swiper-1")
+        {
+            throw new InvalidOperationException("Reader rows must retain their SQL swiper identity for row refresh.");
+        }
+
         main.Show();
         var grid = (DataGrid)main.FindName("ReadersGrid");
         var parent = (Grid)grid.Parent;
@@ -1090,7 +1099,16 @@ internal static class Program
             UnifiApUptime = "2d 3h",
             UnifiApRetries = "5 GHz: 1%"
         };
-        grid.ItemsSource = new[] { reader };
+        var invalidIpReader = new ReaderRow(
+            "STS", "Reader with invalid IP", "game-43", "reader-25", "not-an-ip",
+            "No", "", retired: false)
+        {
+            Online = "Online",
+            UnifiStatus = "UniFi unchanged"
+        };
+        main.ReaderRows.Add(reader);
+        main.ReaderRows.Add(invalidIpReader);
+        grid.ItemsSource = new[] { reader, invalidIpReader };
         parent.Children.Remove(grid);
         var host = new Window { Content = grid, Width = 1000, Height = 400, ShowInTaskbar = false };
         try
@@ -1123,6 +1141,50 @@ internal static class Program
             {
                 throw new InvalidOperationException("Reader details window did not close.");
             }
+
+            grid.ScrollIntoView(invalidIpReader);
+            PumpLayout(host);
+            var invalidRow = grid.ItemContainerGenerator.ContainerFromItem(invalidIpReader) as DataGridRow
+                ?? throw new InvalidOperationException("Invalid-IP reader row was not rendered.");
+            var contextMenu = invalidRow.ContextMenu
+                ?? throw new InvalidOperationException("Reader rows must have a refresh context menu.");
+            contextMenu.PlacementTarget = invalidRow;
+            contextMenu.IsOpen = true;
+            PumpLayout(host);
+            var menuItems = contextMenu.Items.OfType<MenuItem>().ToArray();
+            if (!menuItems.Select(item => item.Header?.ToString()).SequenceEqual(
+                    new[] { "Ping", "Ping and SQL Refresh", "Full Refresh", "Details" }))
+            {
+                throw new InvalidOperationException("The reader menu must provide the four refresh and details actions.");
+            }
+
+            var pingItem = menuItems.Single(item => item.Header?.ToString() == "Ping");
+            if (pingItem.Tag is not DataGridRow { Item: ReaderRow contextReader } ||
+                !ReferenceEquals(contextReader, invalidIpReader))
+            {
+                throw new InvalidOperationException("The reader menu must target its own row.");
+            }
+
+            pingItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            contextMenu.IsOpen = false;
+            if (invalidIpReader.Online != "Bad IP" || reader.Online != "Online" ||
+                invalidIpReader.UnifiStatus != "UniFi unchanged")
+            {
+                throw new InvalidOperationException("Per-reader refresh must update only the selected reader's ping status.");
+            }
+
+            contextMenu.IsOpen = true;
+            PumpLayout(host);
+            menuItems.Single(item => item.Header?.ToString() == "Details")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            contextMenu.IsOpen = false;
+            var contextDetails = Application.Current.Windows.OfType<ReaderDetailsWindow>().Single();
+            if (!((TextBox)contextDetails.FindName("ReaderDetailsText")).Text.Contains(invalidIpReader.Description))
+            {
+                throw new InvalidOperationException("The reader context-menu Details action did not open the selected row.");
+            }
+
+            ((Button)contextDetails.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         finally
         {
@@ -1130,6 +1192,8 @@ internal static class Program
             host.Close();
             grid.ItemsSource = originalItemsSource;
             parent.Children.Insert(index, grid);
+            main.ReaderRows.Remove(reader);
+            main.ReaderRows.Remove(invalidIpReader);
         }
     }
 

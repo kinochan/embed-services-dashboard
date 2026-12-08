@@ -12,7 +12,8 @@ public sealed class ReaderRow(
     string paused,
     string lastComms,
     bool retired,
-    string locationId = "")
+    string locationId = "",
+    string swiperId = "")
     : INotifyPropertyChanged
 {
     private string _online = string.IsNullOrWhiteSpace(ip) ? string.Empty : "Checking...";
@@ -30,6 +31,7 @@ public sealed class ReaderRow(
     public string ReaderId { get; } = readerId;
     public string Ip { get; } = ip;
     public string LocationId { get; } = locationId;
+    public string SwiperId { get; } = swiperId;
     public string Paused { get; } = paused;
     public string LastComms { get; } = lastComms;
     public bool Retired { get; } = retired;
