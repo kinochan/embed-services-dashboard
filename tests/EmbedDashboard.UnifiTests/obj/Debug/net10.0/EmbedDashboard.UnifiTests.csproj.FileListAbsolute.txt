@@ -30,3 +30,8 @@
 \\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDashboard.UnifiTests.genruntimeconfig.cache
 \\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\ref\EmbedDashboard.UnifiTests.dll
 \\MBABACKUP\EMBEDBackup\Mikes Scripts\embed-services-dashboard\tests\EmbedDashboard.UnifiTests\obj\Debug\net10.0\EmbedDas.6563BD31.Up2Date
+C:\Users\mikea\AppData\Local\Temp\EmbedDashboard-EventWindow-Validation\EmbedDashboard.UnifiTests.deps.json
+C:\Users\mikea\AppData\Local\Temp\EmbedDashboard-EventWindow-Validation\EmbedDashboard.UnifiTests.runtimeconfig.json
+C:\Users\mikea\AppData\Local\Temp\EmbedDashboard-EventWindow-Validation\EmbedDashboard.UnifiTests.runtimeconfig.dev.json
+C:\Users\mikea\AppData\Local\Temp\EmbedDashboard-EventWindow-Validation\EmbedDashboard.UnifiTests.dll
+C:\Users\mikea\AppData\Local\Temp\EmbedDashboard-EventWindow-Validation\EmbedDashboard.UnifiTests.pdb

@@ -19,10 +19,54 @@ public sealed record UnifiLogEvent(
 
 public static partial class UnifiEventParser
 {
+    private sealed record ParsedCef(
+        string[] HeaderFields,
+        Dictionary<string, string> ExtensionValues,
+        IReadOnlyList<KeyValuePair<string, string>> ReadableFields,
+        string RawCef);
+
     [GeneratedRegex(@"(?<!\\)(?:^| )([A-Za-z][A-Za-z0-9_]*)=", RegexOptions.CultureInvariant)]
     private static partial Regex ExtensionKey();
 
     public static bool TryParse(string text, DateTimeOffset receivedAt, out UnifiLogEvent? result)
+    {
+        result = null;
+        if (!TryReadCef(text, out var cef) || cef is null)
+            return false;
+
+        var fields = cef.HeaderFields;
+        var values = cef.ExtensionValues;
+        string Get(string key) => values.GetValueOrDefault(key, "");
+        var ap = Get("UNIFIconnectedToDeviceName");
+        if (ap.Length == 0) ap = Get("UNIFIlastConnectedToDeviceName");
+        if (ap.Length == 0) ap = Get("UNIFIdeviceName");
+        var signal = Get("UNIFIWiFiRssi");
+        if (signal.Length == 0) signal = Get("UNIFIlastConnectedToWiFiRssi");
+        var name = Clean(fields[5]);
+        var hasClientIdentity = name.Contains("Client", StringComparison.OrdinalIgnoreCase) ||
+            values.Keys.Any(key => key.StartsWith("UNIFIclient", StringComparison.OrdinalIgnoreCase));
+        result = new UnifiLogEvent(
+            receivedAt, name, NormalizeMac(Get("UNIFIclientMac")), ap, signal, Get("reason"), Get("msg"),
+            RawCef: cef.RawCef,
+            ClientIp: Get("UNIFIclientIp"),
+            DeviceIp: Get("UNIFIdeviceIp"),
+            DeviceName: Get("UNIFIdeviceName"),
+            HasClientIdentity: hasClientIdentity);
+        return true;
+    }
+
+    public static IReadOnlyList<KeyValuePair<string, string>> GetReadableCefFields(string text) =>
+        TryReadCef(text, out var cef) && cef is not null ? cef.ReadableFields : [];
+
+    public static string NormalizeMac(string value)
+    {
+        var compact = value.Replace(":", "").Replace("-", "");
+        if (compact.Length != 12 || !compact.All(Uri.IsHexDigit))
+            return "";
+        return string.Join(":", Enumerable.Range(0, 6).Select(i => compact.Substring(i * 2, 2))).ToUpperInvariant();
+    }
+
+    private static bool TryReadCef(string text, out ParsedCef? result)
     {
         result = null;
         var start = text.IndexOf("CEF:", StringComparison.Ordinal);
@@ -55,40 +99,35 @@ public static partial class UnifiEventParser
         var extension = text[index..];
         var matches = ExtensionKey().Matches(extension);
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var readableFields = new List<KeyValuePair<string, string>>
+        {
+            new("CEF Version", fields[0]["CEF:".Length..]),
+            new("Device Vendor", Clean(fields[1])),
+            new("Device Product", Clean(fields[2])),
+            new("Device Version", Clean(fields[3])),
+            new("Signature ID", Clean(fields[4])),
+            new("Name", Clean(fields[5])),
+            new("Severity", Clean(fields[6]))
+        };
+
         for (var i = 0; i < matches.Count; i++)
         {
             var match = matches[i];
             var end = i + 1 < matches.Count ? matches[i + 1].Index : extension.Length;
-            values[match.Groups[1].Value] = Clean(extension[match.Index..end][match.Length..]);
+            var key = match.Groups[1].Value;
+            var value = Clean(extension[match.Index..end][match.Length..]);
+            values[key] = value;
+            readableFields.Add(new KeyValuePair<string, string>(key, value));
         }
 
-        string Get(string key) => values.GetValueOrDefault(key, "");
-        var ap = Get("UNIFIconnectedToDeviceName");
-        if (ap.Length == 0) ap = Get("UNIFIlastConnectedToDeviceName");
-        if (ap.Length == 0) ap = Get("UNIFIdeviceName");
-        var signal = Get("UNIFIWiFiRssi");
-        if (signal.Length == 0) signal = Get("UNIFIlastConnectedToWiFiRssi");
-        var name = Clean(fields[5]);
-        var hasClientIdentity = name.Contains("Client", StringComparison.OrdinalIgnoreCase) ||
-            values.Keys.Any(key => key.StartsWith("UNIFIclient", StringComparison.OrdinalIgnoreCase));
-        result = new UnifiLogEvent(receivedAt, name, NormalizeMac(Get("UNIFIclientMac")),
-            ap, signal, Get("reason"), Get("msg"), text[start..],
-            Get("UNIFIclientIp"), Get("UNIFIdeviceIp"), Get("UNIFIdeviceName"), hasClientIdentity);
+        result = new ParsedCef(fields.ToArray(), values, readableFields, text[start..]);
         return true;
-    }
-
-    public static string NormalizeMac(string value)
-    {
-        var compact = value.Replace(":", "").Replace("-", "");
-        if (compact.Length != 12 || !compact.All(Uri.IsHexDigit))
-            return "";
-        return string.Join(":", Enumerable.Range(0, 6).Select(i => compact.Substring(i * 2, 2))).ToUpperInvariant();
     }
 
     private static string Clean(string value)
     {
         var builder = new StringBuilder();
-        for (var i = 0; i < value.Length && builder.Length < 1024; i++)
+        for (var i = 0; i < value.Length; i++)
         {
             var ch = value[i];
             if (ch == '\\' && i + 1 < value.Length && value[i + 1] is '\\' or '=' or '|')

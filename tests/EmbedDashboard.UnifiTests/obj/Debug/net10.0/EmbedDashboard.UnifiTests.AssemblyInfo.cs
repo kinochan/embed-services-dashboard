@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EmbedDashboard.UnifiTests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5f5665e4f8c980e0b9983adb325d2230c7edfd63")]
 [assembly: System.Reflection.AssemblyProductAttribute("EmbedDashboard.UnifiTests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EmbedDashboard.UnifiTests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -114,7 +114,7 @@ catch (InvalidOperationException exception) when (exception.Message.Contains("in
 
 var received = DateTimeOffset.UtcNow;
 const string cef = """
-<134>Dec  4 14:00:00 console CEF:0|Ubiquiti|UniFi Network|9.3.33|401|WiFi Client Disconnected|2|UNIFIclientMac=0a:be:db:c8:0d:81 UNIFIclientIP=198.18.6.1 UNIFIdeviceIp=198.18.6.3 UNIFIdeviceName=Lobby AP UNIFIlastConnectedToDeviceName=Lobby AP UNIFIlastConnectedToWiFiRssi=-77 reason=Client\=left msg=Reader left the AP
+<134>Dec  4 14:00:00 console CEF:0|Ubiquiti|UniFi Network|9.3.33|401|WiFi Client Disconnected|2|UNIFIclientMac=0a:be:db:c8:0d:81 UNIFIclientIP=198.18.6.1 UNIFIdeviceIp=198.18.6.3 UNIFIdeviceName=Lobby AP UNIFIlastConnectedToDeviceName=Lobby AP UNIFIlastConnectedToWiFiRssi=-77 UNIFIcustomFutureField=preserved reason=Client\=left msg=Reader left the AP
 """;
 Require(UnifiEventParser.TryParse(cef, received, out var disconnect) && disconnect is not null &&
         disconnect.ClientMac == "0A:BE:DB:C8:0D:81" && disconnect.AccessPoint == "Lobby AP" &&
@@ -124,6 +124,15 @@ Require(UnifiEventParser.TryParse(cef, received, out var disconnect) && disconne
         disconnect.DeviceName == "Lobby AP" &&
         disconnect.RawCef == cef[cef.IndexOf("CEF:", StringComparison.Ordinal)..],
     "UniFi CEF disconnect fields were not parsed correctly.");
+var parsedDisconnect = disconnect ?? throw new Exception("UniFi CEF event unexpectedly parsed as null.");
+var readableCefFields = UnifiEventParser.GetReadableCefFields(parsedDisconnect.RawCef);
+Require(readableCefFields.Count == 16 &&
+        readableCefFields[0].Key == "CEF Version" && readableCefFields[0].Value == "0" &&
+        readableCefFields[1].Key == "Device Vendor" && readableCefFields[1].Value == "Ubiquiti" &&
+        readableCefFields.Any(field => field.Key == "UNIFIcustomFutureField" && field.Value == "preserved") &&
+        readableCefFields.Any(field => field.Key == "reason" && field.Value == "Client=left") &&
+        readableCefFields.Any(field => field.Key == "msg" && field.Value == "Reader left the AP"),
+    "Readable CEF fields must include the complete header and every extension field.");
 Require(!UnifiEventParser.TryParse(cef.Replace("Ubiquiti", "Other"), received, out _) &&
         !UnifiEventParser.TryParse("CEF:0|Ubiquiti|UniFi Network|broken", received, out _) &&
         !UnifiEventParser.TryParse(new string('x', 8193) + cef, received, out _),
