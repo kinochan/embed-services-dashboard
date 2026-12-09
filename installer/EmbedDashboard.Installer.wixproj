@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
   </ItemGroup>
   <Target Name="ValidateInstallerInputs" BeforeTargets="BeforeBuild">
     <Error Condition="'$(AppVersion)' == ''" Text="Use Build-Installer.ps1 to supply the application version." />

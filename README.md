@@ -35,7 +35,7 @@ To build a Windows installer, use the .NET 11 SDK and run:
 .\installer\Build-Installer.ps1
 ```
 
-The script publishes a self-contained 64-bit build and creates `installer\bin\Release\EMBED-Dashboard-<version>-x64.msi`. The MSI includes the dashboard icon and does not require a separate .NET runtime. Installing requires administrator privileges and 64-bit Windows. The installer defaults to `C:\Program Files (x86)\ECS7\ECSDashboard`, allows a different folder, and creates Start Menu and desktop shortcuts.
+The script publishes a self-contained 64-bit build and creates `installer\bin\Release\EMBED-Dashboard-<version>-x64.msi`. The MSI includes the dashboard icon and does not require a separate .NET runtime. Installing requires administrator privileges and 64-bit Windows. The installer defaults to `C:\Program Files (x86)\ECS7\ECSDashboard`, allows a different folder, and creates Start Menu and desktop shortcuts. After installation, the Finish screen offers a checked option to launch the dashboard; Windows may request administrator approval.
 
 Run a newer MSI to upgrade an existing installation; the previous installation folder is remembered. The same version can also be reinstalled. Uninstalling removes the installed application, but leaves per-user settings in `%LOCALAPPDATA%\EMBED\ServicesDashboard` and dashboard history and snapshots in `C:\Program Files (x86)\ECS7\Dashboard`.
 
