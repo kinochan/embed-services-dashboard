@@ -521,8 +521,12 @@ public string DashboardTitle { get; } =
         }
     }
 
-    private void ShowReaderDetails(ReaderRow reader) =>
-        new ReaderDetailsWindow(reader, _readerDatabaseName) { Owner = this }.Show();
+    private void ShowReaderDetails(ReaderRow reader)
+    {
+        var reportedNetwork = UnifiEventParser.FindLastReportedNetwork(
+            reader.UnifiMac, ReaderRows.Select(row => row.UnifiMac), _networkEvents);
+        new ReaderDetailsWindow(reader, _readerDatabaseName, reportedNetwork) { Owner = this }.Show();
+    }
 
     private async Task PingAndCheckReaderUnifiAsync(ReaderRow reader)
     {
@@ -638,11 +642,7 @@ public string DashboardTitle { get; } =
                 var match = result.Results.SingleOrDefault(item =>
                     string.Equals(item.Ip, ip, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException("UniFi returned no result for this reader.");
-                reader.UnifiStatus = match.Status;
-                reader.UnifiAp = match.AccessPoint;
-                reader.UnifiMac = match.MacAddress;
-                reader.UnifiApUptime = match.AccessPointUptime;
-                reader.UnifiApRetries = match.RadioRetries;
+                ApplyReaderUnifiMatch(reader, match);
                 var certificateNote = connection.SkipCertificateValidation
                     ? " Certificate unverified."
                     : string.Empty;
@@ -684,6 +684,21 @@ public string DashboardTitle { get; } =
         reader.UnifiMac = string.Empty;
         reader.UnifiApUptime = string.Empty;
         reader.UnifiApRetries = string.Empty;
+        reader.UnifiApFirmware = string.Empty;
+        reader.UnifiApChannel = string.Empty;
+        reader.UnifiApErrors = string.Empty;
+        reader.UnifiNetworkName = string.Empty;
+    }
+
+    private static void ApplyReaderUnifiMatch(ReaderRow reader, UnifiClientMatch match)
+    {
+        reader.UnifiStatus = match.Status;
+        reader.UnifiAp = match.AccessPoint;
+        reader.UnifiMac = match.MacAddress;
+        reader.UnifiApUptime = match.AccessPointUptime;
+        reader.UnifiApRetries = match.RadioRetries;
+        reader.UnifiApFirmware = match.AccessPointFirmware;
+        reader.UnifiApChannel = match.AccessPointChannels;
     }
 
     private async Task RefreshReaderAndPingAsync(ReaderRow reader)
@@ -752,6 +767,10 @@ public string DashboardTitle { get; } =
                 refreshedReader.UnifiMac = reader.UnifiMac;
                 refreshedReader.UnifiApUptime = reader.UnifiApUptime;
                 refreshedReader.UnifiApRetries = reader.UnifiApRetries;
+                refreshedReader.UnifiApFirmware = reader.UnifiApFirmware;
+                refreshedReader.UnifiApChannel = reader.UnifiApChannel;
+                refreshedReader.UnifiApErrors = reader.UnifiApErrors;
+                refreshedReader.UnifiNetworkName = reader.UnifiNetworkName;
             }
 
             _readerDatabaseName = result.Database;
@@ -1566,11 +1585,7 @@ public string DashboardTitle { get; } =
             .ToArray();
         foreach (var row in ReaderRows)
         {
-            row.UnifiStatus = string.Empty;
-            row.UnifiAp = string.Empty;
-            row.UnifiMac = string.Empty;
-            row.UnifiApUptime = string.Empty;
-            row.UnifiApRetries = string.Empty;
+            ClearReaderUnifiDetails(row, string.Empty);
             var ip = row.Ip.Trim();
             if (!string.IsNullOrWhiteSpace(row.ReaderId) &&
                 addressCounts.TryGetValue(ip, out var count) &&
@@ -1623,11 +1638,7 @@ public string DashboardTitle { get; } =
                     continue;
                 }
 
-                row.UnifiStatus = match.Status;
-                row.UnifiAp = match.AccessPoint;
-                row.UnifiMac = match.MacAddress;
-                row.UnifiApUptime = match.AccessPointUptime;
-                row.UnifiApRetries = match.RadioRetries;
+                ApplyReaderUnifiMatch(row, match);
             }
             var healthErrors = result.Results
                 .Where(match => !string.IsNullOrWhiteSpace(match.HealthError))

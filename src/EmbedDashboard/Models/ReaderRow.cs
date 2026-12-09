@@ -25,7 +25,7 @@ public sealed class ReaderRow(
     private string _unifiApErrors = string.Empty;
     private string _unifiApFirmware = string.Empty;
     private string _unifiApChannel = string.Empty;
-    private string _unifiNetwork = string.Empty;
+    private string _unifiNetworkName = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -90,10 +90,10 @@ public sealed class ReaderRow(
         get => _unifiApChannel;
         set => SetField(ref _unifiApChannel, value);
     }
-    public string UnifiNetwork
+    public string UnifiNetworkName
     {
-        get => _unifiNetwork;
-        set => SetField(ref _unifiNetwork, value);
+        get => _unifiNetworkName;
+        set => SetField(ref _unifiNetworkName, value);
     }
     private void SetField(ref string field, string value, [CallerMemberName] string? propertyName = null)
     {

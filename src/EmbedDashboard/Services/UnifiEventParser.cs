@@ -58,6 +58,33 @@ public static partial class UnifiEventParser
     public static IReadOnlyList<KeyValuePair<string, string>> GetReadableCefFields(string text) =>
         TryReadCef(text, out var cef) && cef is not null ? cef.ReadableFields : [];
 
+    public static (string Name, DateTimeOffset ReceivedAt)? FindLastReportedNetwork(
+        string readerMac, IEnumerable<string> readerMacs, IEnumerable<UnifiLogEvent> events)
+    {
+        var mac = NormalizeMac(readerMac);
+        if (mac.Length == 0 || readerMacs.Count(value => NormalizeMac(value) == mac) != 1)
+            return null;
+
+        (string Name, DateTimeOffset ReceivedAt)? latest = null;
+        foreach (var logEvent in events)
+        {
+            if (NormalizeMac(logEvent.ClientMac) != mac ||
+                (latest is { } current && logEvent.ReceivedAt <= current.ReceivedAt))
+                continue;
+
+            var fields = GetReadableCefFields(logEvent.RawCef).Skip(7).ToArray();
+            var name = new[] { "UNIFInetworkName", "networkName" }
+                .SelectMany(alias => fields.Where(field =>
+                    field.Key.Equals(alias, StringComparison.OrdinalIgnoreCase)))
+                .Select(field => field.Value)
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            if (name is not null)
+                latest = (name, logEvent.ReceivedAt);
+        }
+
+        return latest;
+    }
+
     public static string NormalizeMac(string value)
     {
         var compact = value.Replace(":", "").Replace("-", "");

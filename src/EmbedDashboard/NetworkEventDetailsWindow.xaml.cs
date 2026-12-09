@@ -60,7 +60,7 @@ public partial class NetworkEventDetailsWindow : Window
         AddMapped("WiFi Name", "", "UNIFIwifiName", "UNIFIssid", "wifiName", "ssid");
         AddMapped("Network Name", "", "UNIFInetworkName", "networkName");
         AddMapped("Network Subnet", "", "UNIFInetworkSubnet", "networkSubnet", "subnet");
-        AddMapped("Network VLAN ID", "", "UNIFInetworkVlanId", "UNIFIvlanId", "networkVlanId", "vlanId" ,"UNIFInetworkVlan", "UNIFIvlan", "networkVlan", "vlan");
+        AddMapped("Network VLAN ID", "", "UNIFIvlan", "UNIFInetworkVlan", "networkVlan");
         AddMapped("Details", logEvent.Message, "msg");
         AddMapped("Reason", logEvent.Reason, "reason");
 

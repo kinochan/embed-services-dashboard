@@ -32,6 +32,16 @@ public sealed partial class UnifiNetworkClient
         client.DefaultRequestHeaders.Add("X-API-Key", apiKey);
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 
+        return await CheckClientsAsync(client, baseUri, siteId, readerIps, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<UnifiCheckResult> CheckClientsAsync(
+        HttpClient client,
+        Uri baseUri,
+        string siteId,
+        IReadOnlyList<string> readerIps,
+        CancellationToken cancellationToken = default)
+    {
         siteId = await ResolveSiteIdAsync(client, baseUri, siteId, cancellationToken).ConfigureAwait(false);
         var apCache = new Dictionary<Guid, AccessPointHealth>();
         var results = new List<UnifiClientMatch>(readerIps.Count);
@@ -77,6 +87,8 @@ public sealed partial class UnifiNetworkClient
             var uptime = "";
             var retries = "";
             var healthError = "";
+            var firmware = "";
+            var channels = "";
             if (type is "WIRELESS" or "WIRED")
             {
                 macAddress = GetRequiredString(clientRecord, "macAddress");
@@ -103,6 +115,8 @@ public sealed partial class UnifiNetworkClient
                     uptime = health.Uptime;
                     retries = health.RadioRetries;
                     healthError = health.Error;
+                    firmware = health.Firmware;
+                    channels = health.Channels;
                 }
             }
 
@@ -113,7 +127,9 @@ public sealed partial class UnifiNetworkClient
                 macAddress,
                 uptime,
                 retries,
-                healthError));
+                healthError,
+                firmware,
+                channels));
         }
 
         return new UnifiCheckResult(siteId, results);
@@ -234,9 +250,21 @@ public sealed partial class UnifiNetworkClient
                 cancellationToken)
             .ConfigureAwait(false);
         var name = GetRequiredString(device.RootElement, "name");
+        var firmware = OptionalString(device.RootElement, "firmwareVersion");
+        var channels = new List<string>();
+        var error = "";
+        try
+        {
+            var (radio24, radio5) = FormatRadios(device.RootElement);
+            if (radio24 != "N/A") channels.Add($"2.4 GHz: {radio24}");
+            if (radio5 != "N/A") channels.Add($"5 GHz: {radio5}");
+        }
+        catch (InvalidOperationException exception)
+        {
+            error = $"AP radio details: {exception.Message}";
+        }
         var uptime = "N/A";
         var retries = "N/A";
-        var error = "";
         try
         {
             using var stats = await GetJsonAsync(
@@ -301,10 +329,12 @@ public sealed partial class UnifiNetworkClient
         {
             uptime = "Error";
             retries = "Error";
-            error = exception.Message;
+            error = string.IsNullOrEmpty(error)
+                ? exception.Message
+                : $"{error}; AP statistics: {exception.Message}";
         }
 
-        return new AccessPointHealth(name, uptime, retries, error);
+        return new AccessPointHealth(name, uptime, retries, error, firmware, string.Join("; ", channels));
     }
 
     private static JsonElement GetRequiredArray(JsonElement element, string propertyName)
@@ -373,5 +403,6 @@ public sealed partial class UnifiNetworkClient
         return false;
     }
 
-    private sealed record AccessPointHealth(string Name, string Uptime, string RadioRetries, string Error);
+    private sealed record AccessPointHealth(
+        string Name, string Uptime, string RadioRetries, string Error, string Firmware, string Channels);
 }

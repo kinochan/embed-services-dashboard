@@ -9,7 +9,9 @@ public sealed record UnifiClientMatch(
     string MacAddress,
     string AccessPointUptime,
     string RadioRetries,
-    string HealthError);
+    string HealthError,
+    string AccessPointFirmware = "",
+    string AccessPointChannels = "");
 
 public sealed record UnifiCertificateInfo(
     string Fingerprint,

@@ -100,6 +100,59 @@ Require(health.Uptime == "1d 1h 1m" && health.Cpu == "20.5%" &&
         health.Traffic == "RX 2 Mbps / TX 3 Mbps" && health.Retries.Contains("2.5%"),
     "Statistics formatting failed.");
 
+var readerCalls = new List<string>();
+using var readerClient = new HttpClient(new FakeHandler(request =>
+{
+    var path = Uri.UnescapeDataString(request.RequestUri!.PathAndQuery);
+    readerCalls.Add(path);
+    if (path.Contains("/clients?"))
+    {
+        var ip = path.Contains("10.0.0.10") ? "10.0.0.10" :
+            path.Contains("10.0.0.11") ? "10.0.0.11" : "10.0.0.12";
+        if (ip == "10.0.0.12")
+            return Ok("""{"totalCount":1,"data":[{"ipAddress":"10.0.0.12","type":"WIRED","macAddress":"00:00:00:00:00:12"}]}""");
+        return Ok("""{"totalCount":1,"data":[{"ipAddress":"IP","type":"WIRELESS","macAddress":"00:00:00:00:00:10","uplinkDeviceId":"AP_ID"}]}"""
+            .Replace("IP", ip).Replace("AP_ID", ap));
+    }
+    if (path.EndsWith("/statistics/latest"))
+        return Ok("""{"uptimeSec":60,"interfaces":{"radios":[{"frequencyGHz":2.4,"txRetriesPct":15.7}]}}""");
+    if (path.EndsWith($"/devices/{ap}"))
+        return Ok("""{"name":"Lobby","firmwareVersion":"7.1.2","interfaces":{"radios":[{"frequencyGHz":2.4,"channel":6,"channelWidthMHz":20,"txPowerMode":"AUTO"},{"frequencyGHz":5,"channel":36,"channelWidthMHz":80,"txPowerMode":"AUTO"}]}}""");
+    throw new Exception($"Unexpected request {path}");
+}));
+var readerResults = await service.CheckClientsAsync(readerClient, baseUri, site,
+    ["10.0.0.10", "10.0.0.11", "10.0.0.12"]);
+foreach (var match in readerResults.Results.Take(2))
+{
+    Require(match.AccessPointFirmware == "7.1.2" &&
+            match.AccessPointChannels.Contains("2.4 GHz: Ch 6") &&
+            match.AccessPointChannels.Contains("5 GHz: Ch 36") &&
+            match.RadioRetries.Contains("15.7%") && match.AccessPointUptime == "0d 0h 1m 0s",
+        "Wireless reader must receive the matched AP firmware, radios and health.");
+}
+Require(readerResults.Results[2].AccessPointFirmware == "" &&
+        readerResults.Results[2].AccessPointChannels == "" &&
+        readerCalls.Count(path => path.EndsWith($"/devices/{ap}")) == 1 &&
+        readerCalls.Count(path => path.EndsWith("/statistics/latest")) == 1,
+    "Wired readers must not inherit AP details, and shared APs must be fetched only once.");
+
+using var partialReaderClient = new HttpClient(new FakeHandler(request =>
+{
+    var path = request.RequestUri!.AbsolutePath;
+    if (path.EndsWith("/clients"))
+        return Ok("""{"totalCount":1,"data":[{"ipAddress":"10.0.0.10","type":"WIRELESS","macAddress":"00:00:00:00:00:10","uplinkDeviceId":"AP_ID"}]}""".Replace("AP_ID", ap));
+    if (path.EndsWith("/statistics/latest"))
+        return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+    if (path.EndsWith($"/devices/{ap}"))
+        return Ok("""{"name":"Lobby","interfaces":{"radios":[{"channel":6}]}}""");
+    throw new Exception($"Unexpected request {path}");
+}));
+var partialReader = (await service.CheckClientsAsync(partialReaderClient, baseUri, site, ["10.0.0.10"])).Results[0];
+Require(partialReader.AccessPointFirmware == "N/A" && partialReader.AccessPointChannels == "" &&
+        partialReader.AccessPointUptime == "Error" &&
+        partialReader.HealthError.Contains("AP radio details") && partialReader.HealthError.Contains("503"),
+    "Missing firmware, invalid radios and statistics failures must be reported without losing the AP match.");
+
 using var invalidClient = new HttpClient(new FakeHandler(_ =>
     Ok("""{"totalCount":1,"data":[]}""")));
 try
@@ -140,10 +193,40 @@ Require(!UnifiEventParser.TryParse(cef.Replace("Ubiquiti", "Other"), received, o
 Require(UnifiEventParser.NormalizeMac("0a-be-db-c8-0d-81") == "0A:BE:DB:C8:0D:81" &&
         UnifiEventParser.NormalizeMac("not-a-mac") == "", "MAC normalization failed.");
 
-Require(UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1", "5514", out var sender, out var port) &&
+var readerMac = "0a-be-db-c8-0d-81";
+var earlierNetwork = parsedDisconnect with
+{
+    ReceivedAt = received.AddMinutes(-10),
+    RawCef = parsedDisconnect.RawCef + " UNIFInetworkName=Old Network"
+};
+var latestNetwork = parsedDisconnect with
+{
+    ReceivedAt = received.AddMinutes(-2),
+    RawCef = parsedDisconnect.RawCef + @" networkName=Game\=Floor"
+};
+var noNetwork = parsedDisconnect with { ReceivedAt = received };
+var otherReader = parsedDisconnect with
+{
+    ReceivedAt = received.AddMinutes(-1),
+    ClientMac = "00:00:00:00:00:01",
+    RawCef = parsedDisconnect.RawCef + " UNIFInetworkName=Other"
+};
+UnifiLogEvent[] networkEvents = [latestNetwork, otherReader, earlierNetwork, noNetwork];
+var lastNetwork = UnifiEventParser.FindLastReportedNetwork(readerMac, [readerMac], networkEvents);
+Require(lastNetwork is { Name: "Game=Floor" } && lastNetwork.Value.ReceivedAt == latestNetwork.ReceivedAt,
+    "Reader network must come from the newest matching event containing a network name.");
+Require(UnifiEventParser.FindLastReportedNetwork(readerMac, [readerMac], [earlierNetwork])
+        is { Name: "Old Network" },
+    "The UniFi network-name field must be recognized.");
+Require(UnifiEventParser.FindLastReportedNetwork(readerMac, [readerMac, "0A:BE:DB:C8:0D:81"], networkEvents) is null &&
+        UnifiEventParser.FindLastReportedNetwork("", [""], networkEvents) is null &&
+        UnifiEventParser.FindLastReportedNetwork(readerMac, [readerMac], [noNetwork, otherReader]) is null,
+    "Missing, ambiguous or nonmatching reader identities and events must not report a network.");
+
+Require(UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1", "514", out var sender, out var port) &&
         sender.Equals(IPAddress.Parse("192.168.1.1")) && port == 5514 &&
-        !UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1; Remove-Item x", "5514", out _, out _) &&
-        !UnifiSyslogFirewall.TryParseEndpoint("224.0.0.1", "5514", out _, out _) &&
+        !UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1; Remove-Item x", "514", out _, out _) &&
+        !UnifiSyslogFirewall.TryParseEndpoint("224.0.0.1", "514", out _, out _) &&
         !UnifiSyslogFirewall.TryParseEndpoint("192.168.1.1", "0", out _, out _),
     "Firewall sender or port validation failed.");
 
