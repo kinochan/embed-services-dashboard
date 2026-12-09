@@ -1,5 +1,20 @@
 # EMBED Dashboard - Changelog
 
+## Unreleased
+
+### Bug Fixes
+- Improved UniFi CEF event parsing and the Network Diagnostics event details view.
+
+## Version 2.29.2 (Release)
+**Date:** 2026-12-07
+
+### New Features & Improvements
+- Added the Network Diagnostics tab for collecting, filtering, and reviewing UniFi CEF events.
+- Added reader row actions for ping, SQL and UniFi checks, full refresh, and reader details.
+- Added detailed Access Point views, manual IP entries, and improved range-scan filtering.
+- Improved Access Point and reader details, including documented UniFi radio information.
+- Updated the installer installation directory.
+
 ## Version 2.26.7 (Release)
 **Date:** 2026-12-04
 

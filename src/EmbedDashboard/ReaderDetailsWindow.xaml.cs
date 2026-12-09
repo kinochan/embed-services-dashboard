@@ -25,8 +25,13 @@ public partial class ReaderDetailsWindow : Window
             $"Match status: {Display(reader.UnifiStatus)}",
             $"Access point: {Display(reader.UnifiAp)}",
             $"Reader MAC: {Display(reader.UnifiMac)}",
+            $"AP channel: {Display(reader.UnifiApChannel)}",
+            $"AP Firmware Version: {Display(reader.UnifiApFirmware)}",
             $"AP uptime: {Display(reader.UnifiApUptime)}",
-            $"AP radio TX retries: {Display(reader.UnifiApRetries)}");
+            $"AP radio TX retries: {Display(reader.UnifiApRetries)}",
+            $"AP radio TX errors: {Display(reader.UnifiApErrors)}",
+            $"Network: {Display(reader.UnifiNetwork)}"
+            );
     }
 
     private static string Display(string value) =>
