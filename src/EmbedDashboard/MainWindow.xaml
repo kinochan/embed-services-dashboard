@@ -686,6 +686,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Border Background="{DynamicResource ControlBackground}"
                                         CornerRadius="6"
@@ -705,7 +706,7 @@
                                     <StackPanel>
                                         <TextBlock Text="READER UNITS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
                                         <TextBlock x:Name="ReadersUnitCount" Text="—" Foreground="{DynamicResource Accent}" FontSize="26" FontWeight="Bold" />
-                                        <TextBlock x:Name="ReadersOnlineNote" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock Text="attached reader units" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Column="2"
@@ -734,11 +735,23 @@
                                         Background="{DynamicResource ControlBackground}"
                                         CornerRadius="6"
                                         Padding="12"
-                                        Margin="6,0,0,0">
+                                        Margin="3,0">
                                     <StackPanel>
                                         <TextBlock Text="PAUSED" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
                                         <TextBlock x:Name="ReadersPausedCount" Text="—" FontSize="26" FontWeight="Bold" />
                                         <TextBlock Text="active swiper units" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="5"
+                                        Background="{DynamicResource ControlBackground}"
+                                        CornerRadius="6"
+                                        Padding="12"
+                                        ToolTip="Paused readers are excluded from the offline count."
+                                        Margin="6,0,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="OFFLINE READERS" Foreground="{DynamicResource TextSecondary}" FontSize="10" />
+                                        <TextBlock x:Name="ReadersOfflineCount" Text="—" Foreground="{DynamicResource StoppedColor}" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock x:Name="ReadersOnlineNote" Foreground="{DynamicResource TextSecondary}" FontSize="10" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
                             </Grid>

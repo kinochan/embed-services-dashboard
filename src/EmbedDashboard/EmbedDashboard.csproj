@@ -10,13 +10,14 @@
     <ApplicationIcon>..\..\dashboard.ico</ApplicationIcon>
     <Product>EMBED Dashboard</Product>
     <Title>EMBED Dashboard</Title>
-    <Version>2.29.6</Version>
+    <Version>2.29.7</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="..\..\dashboard.ico" Link="dashboard.ico" />
     <InternalsVisibleTo Include="EmbedDashboard.StartupSmoke" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.0-rc.3.26522.148" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.0" />
     <PackageReference Include="System.Management" Version="11.0.0" />

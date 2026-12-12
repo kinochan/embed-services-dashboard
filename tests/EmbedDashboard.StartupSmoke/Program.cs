@@ -86,6 +86,7 @@ internal static class Program
 
         if (args.Contains("--readers-only"))
         {
+            CheckReaderPingSummary(window);
             CheckReaderDetails(window);
             window.Close();
             Console.WriteLine("Reader row actions smoke test passed.");
@@ -828,6 +829,7 @@ internal static class Program
             Dispatcher.PushFrame(frame);
         }
 
+        CheckReaderPingSummary(window);
         var count = (TextBlock)window.FindName("ReaderVisibleCount");
         var typeFilter = (ComboBox)window.FindName("ReaderTypeFilter");
         var search = (TextBox)window.FindName("ReaderSearchInput");
@@ -1072,6 +1074,46 @@ internal static class Program
         }
     }
 
+    private static void CheckReaderPingSummary(MainWindow main)
+    {
+        var offlineCount = (TextBlock)main.FindName("ReadersOfflineCount");
+        var onlineNote = (TextBlock)main.FindName("ReadersOnlineNote");
+        var update = typeof(MainWindow).GetMethod("UpdateReaderOnlineNote", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var online = new ReaderRow("STS", "Online", "", "1", "192.0.2.1", "", "", false) { Online = "Online" };
+        var offline = new ReaderRow("STS", "Offline", "", "2", "192.0.2.2", "", "", false) { Online = "No reply" };
+        var retired = new ReaderRow("STS", "Retired", "", "3", "192.0.2.3", "", "", true) { Online = "No reply" };
+        var invalid = new ReaderRow("STS", "Invalid", "", "4", "bad-ip", "", "", false) { Online = "Bad IP" };
+        var pending = new ReaderRow("STS", "Pending", "", "5", "192.0.2.5", "", "", false);
+        var missingId = new ReaderRow("STS", "No reader", "", "", "192.0.2.6", "", "", false) { Online = "No reply" };
+        var missingIp = new ReaderRow("STS", "No IP", "", "7", "", "", "", false) { Online = "No reply" };
+        var paused = new ReaderRow("STS", "Paused", "", "8", "192.0.2.8", "Yes", "", false) { Online = "No reply" };
+        var rows = new[] { online, offline, retired, invalid, pending, missingId, missingIp, paused };
+        foreach (var row in rows) main.ReaderRows.Add(row);
+
+        try
+        {
+            update.Invoke(main, null);
+            if (offlineCount.Text != "1" || onlineNote.Text != "1 online")
+                throw new InvalidOperationException("Reader ping counts must exclude paused readers from offline and include only active readers with actual ping results.");
+
+            paused.Online = "Online";
+            update.Invoke(main, null);
+            if (offlineCount.Text != "1" || onlineNote.Text != "2 online")
+                throw new InvalidOperationException("A paused reader that responds to ping must still count as online.");
+
+            paused.Online = "No reply";
+            offline.Online = "Online";
+            online.Online = "Checking...";
+            update.Invoke(main, null);
+            if (offlineCount.Text != "0" || onlineNote.Text != "1 online")
+                throw new InvalidOperationException("Reader ping counts must reflect changed and pending statuses.");
+        }
+        finally
+        {
+            foreach (var row in rows) main.ReaderRows.Remove(row);
+        }
+    }
+
     private static void CheckReaderDetails(MainWindow main)
     {
         var dashboard = ReaderDashboardService.BuildDashboard(new ReaderDatabaseSnapshot(
@@ -1171,6 +1213,11 @@ internal static class Program
                 invalidIpReader.UnifiStatus != "UniFi unchanged")
             {
                 throw new InvalidOperationException("Per-reader refresh must update only the selected reader's ping status.");
+            }
+            if (((TextBlock)main.FindName("ReadersOfflineCount")).Text != "0" ||
+                ((TextBlock)main.FindName("ReadersOnlineNote")).Text != "1 online")
+            {
+                throw new InvalidOperationException("A per-reader ping must update the summary without counting an invalid IP as offline.");
             }
 
             contextMenu.IsOpen = true;

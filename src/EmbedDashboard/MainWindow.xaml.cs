@@ -439,7 +439,8 @@ public string DashboardTitle { get; } =
             {
                 $"Database: {_readerDatabaseName} on {SqlServerInput.Text.Trim()}",
                 $"Swiper units: {ReadersSwiperCount.Text} ({ReadersSwiperNote.Text})   Reader units: {ReadersUnitCount.Text}   " +
-                $"STS: {ReadersStsCount.Text}   STP: {ReadersStpCount.Text}   Paused: {ReadersPausedCount.Text}",
+                $"STS: {ReadersStsCount.Text}   STP: {ReadersStpCount.Text}   Paused: {ReadersPausedCount.Text}   " +
+                $"Offline readers: {ReadersOfflineCount.Text} ({ReadersOnlineNote.Text})",
                 "",
                 string.Join('\t', new[]
                 {
@@ -777,6 +778,7 @@ public string DashboardTitle { get; } =
             ReaderRows[index] = refreshedReader;
             _readerView?.Refresh();
             UpdateReaderVisibleCount();
+            UpdateReaderOnlineNote();
             _readerRowRefreshes.Remove(reader);
             await RefreshReaderPingAsync(refreshedReader);
         }
@@ -823,6 +825,7 @@ public string DashboardTitle { get; } =
             }
 
             reader.Online = "Checking...";
+            UpdateReaderOnlineNote();
             ReadersStatusText.Text = $"Pinging {label} ({ip})...";
             var result = (await _pingMonitor.PingAsync([ip], lookupNames: false))
                 .SingleOrDefault(ping => string.Equals(ping.Ip, ip, StringComparison.OrdinalIgnoreCase))
@@ -1252,6 +1255,7 @@ public string DashboardTitle { get; } =
             ReadersStsCount.Text = dashboard.StsReaders.ToString(CultureInfo.InvariantCulture);
             ReadersStpCount.Text = dashboard.StpReaders.ToString(CultureInfo.InvariantCulture);
             ReadersPausedCount.Text = dashboard.PausedSwipers.ToString(CultureInfo.InvariantCulture);
+            ReadersOfflineCount.Text = "—";
             ReadersOnlineNote.Text = "pinging reader addresses...";
             _readerView?.Refresh();
             UpdateReaderVisibleCount();
@@ -1297,7 +1301,8 @@ public string DashboardTitle { get; } =
 
         if (ips.Length == 0)
         {
-            ReadersOnlineNote.Text = "no valid reader IP addresses to ping";
+            UpdateReaderOnlineNote();
+            ReadersOnlineNote.Text += " · no valid IPs to ping";
             return;
         }
 
@@ -1332,6 +1337,7 @@ public string DashboardTitle { get; } =
         }
         catch (Exception exception)
         {
+            ReadersOfflineCount.Text = "—";
             ReadersOnlineNote.Text = $"ping failed: {exception.Message}";
         }
     }
@@ -1344,8 +1350,9 @@ public string DashboardTitle { get; } =
                           !string.IsNullOrWhiteSpace(row.Ip))
             .ToArray();
         var online = activeReaders.Count(row => row.Online == "Online");
-        var offline = activeReaders.Length - online;
-        ReadersOnlineNote.Text = $"{online} online · {offline} no reply";
+        var offline = activeReaders.Count(row => row.Online == "No reply" && row.Paused != "Yes");
+        ReadersOfflineCount.Text = offline.ToString(CultureInfo.InvariantCulture);
+        ReadersOnlineNote.Text = $"{online} online";
     }
 
     private bool IsReaderVisible(object item)
