@@ -430,13 +430,8 @@ public partial class MainWindow
     {
         if (sender is DataGridRow { Item: UnifiLogEvent logEvent })
         {
-            var matches = AccessPointRows.Where(ap =>
-                    (logEvent.DeviceIp.Length > 0 && ap.Ip.Equals(logEvent.DeviceIp, StringComparison.OrdinalIgnoreCase)) ||
-                    (logEvent.AccessPoint.Length > 0 &&
-                     (ap.Name.Equals(logEvent.AccessPoint, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(ap.Unifi?.Name, logEvent.AccessPoint, StringComparison.OrdinalIgnoreCase))))
-                .Select(ap => ap.Ip).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var apIp = matches.Length == 1 ? matches[0] : "";
+            var apIp = UnifiDiagnosticTimeline.ResolveAccessPointIp(logEvent,
+                AccessPointRows.SelectMany(ap => new[] { (ap.Ip, ap.Name), (ap.Ip, ap.Unifi?.Name ?? "") }));
             new NetworkEventDetailsWindow(logEvent, _networkEvents.ToArray(), _networkApEvents.ToArray(), apIp)
                 { Owner = this }.Show();
         }

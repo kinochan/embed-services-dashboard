@@ -388,14 +388,62 @@ static void TestDeepDiagnostics()
     var connect = selected with { Name = "WiFi Client Connected", EventAt = selected.EffectiveAt.AddSeconds(6) };
     var otherAp = apEvent! with { AccessPointIp = "10.0.0.3", RawLine = "other AP must not appear" };
     var text = UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!, handshake!, otherAp], "10.0.0.2");
-    Require(text.Contains("interval: 6 seconds") && text.Contains("reason=8") && text.Contains("handshake completed") &&
+    Require(text.Contains("connection appeared 6 seconds later") && text.Contains("reason=8") &&
+            text.Contains("WPA handshake completed") && text.Contains("code 8") &&
+            text.Contains("sending station is leaving") && text.Contains("Nearby client AP reason:") &&
+            text.Contains("relation to the selected event is not confirmed") &&
             !text.Contains("other AP must not appear") && text.Contains("not a confirmed root cause"),
         "Timeline must correlate the correct AP and report evidence and the observed interval.");
     Require(!UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!], "").Contains("reason=8"),
         "Ambiguous AP identity must not produce an AP log match.");
     var otherClient = connect with { ClientMac = "00:11:22:33:44:55" };
-    Require(UnifiDiagnosticTimeline.Format(selected, [selected, otherClient], [], "").Contains("interval unavailable"),
+    Require(UnifiDiagnosticTimeline.Format(selected, [selected, otherClient], [], "").Contains("no matching CEF connection"),
         "Another client's connection must not be used to calculate a reconnection interval.");
+
+    var laterConnect = connect with { EventAt = selected.EffectiveAt.AddSeconds(132.627), Message = "later connection" };
+    var previousDisconnect = selected with { EventAt = selected.EffectiveAt.AddMinutes(-3) };
+    var muchEarlierDisconnect = selected with { EventAt = selected.EffectiveAt.AddHours(-2) };
+    var olderDisconnect = selected with { EventAt = selected.EffectiveAt.AddHours(-25) };
+    var futureDisconnect = selected with { EventAt = selected.EffectiveAt.AddMinutes(3) };
+    var noReason = selected with { Reason = "", Signal = "-87" };
+    var summary = UnifiDiagnosticTimeline.Format(noReason,
+        [noReason, laterConnect, previousDisconnect, muchEarlierDisconnect, olderDisconnect, futureDisconnect],
+        [multiple!, otherAp], "");
+    Require(summary.Contains("Disconnect reason: not reported") && summary.Contains("Signal: -87 dBm") &&
+            summary.Contains("connection appeared 132.627 seconds later") &&
+            summary.Contains("3 CEF disconnect event(s)") && summary.Contains("2 in the preceding 5 minutes") &&
+            summary.Contains("no explicit WPA handshake result") &&
+            summary.Contains("through the later connection") && summary.Contains("later connection") &&
+            summary.Contains("AP could not be matched uniquely"),
+        "The summary must distinguish missing evidence, event gap, historical counts and an extended timeline.");
+    var interruptedDisconnect = selected with { EventAt = selected.EffectiveAt.AddMinutes(1) };
+    var interrupted = UnifiDiagnosticTimeline.Format(noReason, [noReason, interruptedDisconnect, laterConnect], [], "");
+    Require(interrupted.Contains("another disconnect was recorded before a connection"),
+        "A later connection must not be attributed across an intervening disconnect.");
+    var unknownReason = UnifiDiagnosticTimeline.Format(noReason with { Reason = "999" }, [noReason], [], "");
+    Require(unknownReason.Contains("code 999 (CEF; no explanation available)"),
+        "Unknown reason codes must not be assigned an invented meaning.");
+    var otherClientAp = handshake! with { ClientMac = "11:22:33:44:55:66" };
+    var ambiguousAp = handshake with { ClientMac = "ambiguous" };
+    var apWide = handshake with { ClientMac = "" };
+    var noAuth = UnifiDiagnosticTimeline.Format(noReason, [noReason], [otherClientAp, ambiguousAp, apWide], "10.0.0.2");
+    Require(noAuth.Contains("no explicit WPA handshake result") && noAuth.Contains("AP-wide context"),
+        "Other-client, ambiguous and AP-wide logs must not be attributed as client authentication.");
+    var completed = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: pairwise key handshake completed" };
+    var failed = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: 4-way handshake failed" };
+    var results = UnifiDiagnosticTimeline.Format(noReason, [noReason], [failed, completed], "10.0.0.2");
+    Require(results.Contains("WPA pairwise key handshake completed") && results.Contains("WPA 4-way handshake failed"),
+        "Explicit client WPA successes and failures must both be reported.");
+    var pending = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: handshake not completed" };
+    Require(UnifiDiagnosticTimeline.Format(noReason, [noReason], [pending], "10.0.0.2")
+            .Contains("no explicit WPA handshake result"),
+        "A WPA handshake that has not completed must not be reported as a successful result.");
+    Require(UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, []) == "10.0.0.2" &&
+            UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, [("10.0.0.2", "Games AP")]) == "10.0.0.2" &&
+            UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, [("10.0.0.3", "Games AP")]) == "" &&
+            UnifiDiagnosticTimeline.ResolveAccessPointIp(selected with { RawCef = "", AccessPoint = "Shared AP" },
+                [("10.0.0.2", "Shared AP"), ("10.0.0.3", "Shared AP")]) == "",
+        "CEF AP addresses should be used only when explicit and listed identities do not conflict.");
 
     var directory = Path.Combine(Path.GetTempPath(), $"embed-network-test-{Guid.NewGuid():N}");
     Directory.CreateDirectory(directory);
