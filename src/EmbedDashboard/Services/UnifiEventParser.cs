@@ -25,6 +25,21 @@ public sealed record UnifiLogEvent(
     public DateTimeOffset EffectiveAt => EventAt ?? ReceivedAt;
     [JsonIgnore]
     public DateTimeOffset EffectiveLocalAt => EffectiveAt.ToLocalTime();
+    [JsonIgnore]
+    public string DisplayReason
+    {
+        get
+        {
+            if (!Name.Equals("WiFi Client Disconnected", StringComparison.OrdinalIgnoreCase))
+                return Reason;
+            var match = Regex.Match(Reason, @"^\s*(?:code\s*)?(\d+)(?:\s*(?:$|[(:,-]))",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!match.Success || !int.TryParse(match.Groups[1].Value, out var code))
+                return Reason;
+            var meaning = UnifiEventParser.Get80211ReasonMeaning(code);
+            return meaning.Length == 0 ? Reason : $"{Reason} - {meaning} (if IEEE 802.11 reason code)";
+        }
+    }
     public string TimeSource => EventAt.HasValue
         ? (EventTimeSource.Length == 0 ? "CEF event time" : EventTimeSource)
         : "Receipt time (fallback)";
@@ -32,6 +47,19 @@ public sealed record UnifiLogEvent(
 
 public static partial class UnifiEventParser
 {
+    public static string Get80211ReasonMeaning(int code) => code switch
+    {
+        1 => "unspecified reason",
+        2 => "previous authentication is no longer valid",
+        3 => "the sending station is leaving or has left the network",
+        4 => "disassociated due to inactivity",
+        5 => "the access point cannot handle all associated stations",
+        8 => "the sending station is leaving or has left the access point's basic service set",
+        15 => "four-way handshake timeout",
+        16 => "group-key handshake timeout",
+        _ => ""
+    };
+
     private sealed record ParsedCef(
         string[] HeaderFields,
         Dictionary<string, string> ExtensionValues,

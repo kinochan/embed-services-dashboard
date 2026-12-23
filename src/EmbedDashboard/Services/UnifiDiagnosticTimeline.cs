@@ -160,18 +160,7 @@ public static class UnifiDiagnosticTimeline
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!match.Success || !int.TryParse(match.Groups[1].Value, out var code))
             return $"{value} ({source}; meaning not interpreted)";
-        var meaning = code switch
-        {
-            1 => "unspecified reason",
-            2 => "previous authentication is no longer valid",
-            3 => "the sending station is leaving or has left the network",
-            4 => "disassociated due to inactivity",
-            5 => "the access point cannot handle all associated stations",
-            8 => "the sending station is leaving or has left the access point's basic service set",
-            15 => "four-way handshake timeout",
-            16 => "group-key handshake timeout",
-            _ => ""
-        };
+        var meaning = UnifiEventParser.Get80211ReasonMeaning(code);
         return meaning.Length == 0
             ? $"code {code} ({source}; no explanation available)"
             : $"code {code} ({source}); if this is an IEEE 802.11 reason code: {meaning}";

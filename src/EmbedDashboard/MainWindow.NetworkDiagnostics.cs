@@ -66,7 +66,7 @@ public partial class MainWindow
                 return false;
             var filter = NetworkEventFilter.Text.Trim();
             return filter.Length == 0 ||
-                   $"{logEvent.Name} {logEvent.ClientMac} {logEvent.AccessPoint} {logEvent.Signal} {logEvent.Reason} {logEvent.Message}"
+                   $"{logEvent.Name} {logEvent.ClientMac} {logEvent.AccessPoint} {logEvent.Signal} {logEvent.DisplayReason} {logEvent.Message}"
                        .Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                    logEvent.RawCef.Contains(filter, StringComparison.OrdinalIgnoreCase);
         };

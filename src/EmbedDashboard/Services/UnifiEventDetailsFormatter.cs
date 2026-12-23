@@ -100,7 +100,7 @@ public static class UnifiEventDetailsFormatter
             AddMapped("Time connected", "", "UNIFIduration");
             AddMapped("Data downloaded", "", "UNIFIusageDown");
             AddMapped("Data uploaded", "", "UNIFIusageUp");
-            AddMapped("Reason", logEvent.Reason, "reason");
+            AddMapped("Reason", logEvent.DisplayReason, "reason");
             AddMapped("Details", logEvent.Message, "msg");
         });
 

@@ -385,6 +385,16 @@ static void TestDeepDiagnostics()
         "Ambiguous AP timestamps must not be correlated.");
 
     var selected = parsed ?? throw new Exception("Missing disconnect.");
+    Require(selected.DisplayReason.Contains("8 - the sending station is leaving") &&
+            selected.DisplayReason.Contains("if IEEE 802.11 reason code") &&
+            UnifiEventDetailsFormatter.Format(selected).Contains($"Reason: {selected.DisplayReason}") &&
+            selected.Reason == "8" && !JsonSerializer.Serialize(selected).Contains("DisplayReason"),
+        "A known CEF disconnect reason should be described for display without changing stored evidence.");
+    Require((selected with { Reason = "999" }).DisplayReason == "999" &&
+            (selected with { Reason = "8.5" }).DisplayReason == "8.5" &&
+            (selected with { Reason = "" }).DisplayReason == "" &&
+            (selected with { Name = "WiFi Client Connected" }).DisplayReason == "8",
+        "Unknown, absent, non-code and non-disconnect reasons must not be interpreted.");
     var connect = selected with { Name = "WiFi Client Connected", EventAt = selected.EffectiveAt.AddSeconds(6) };
     var otherAp = apEvent! with { AccessPointIp = "10.0.0.3", RawLine = "other AP must not appear" };
     var text = UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!, handshake!, otherAp], "10.0.0.2");

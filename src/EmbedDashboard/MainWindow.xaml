@@ -1367,7 +1367,14 @@
                                 <DataGridTextColumn Header="Client MAC" Binding="{Binding ClientMac}" Width="135" />
                                 <DataGridTextColumn Header="AP / device" Binding="{Binding AccessPoint}" Width="140" />
                                 <DataGridTextColumn Header="Signal" Binding="{Binding Signal}" Width="65" />
-                                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="120" />
+                                <DataGridTextColumn Header="Reason" Binding="{Binding DisplayReason}" Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            <Setter Property="ToolTip" Value="{Binding DisplayReason}" />
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
                                 <DataGridTextColumn Header="Details" Binding="{Binding Message}" Width="300" />
                                 <DataGridTextColumn Header="CEF log" Binding="{Binding RawCef}" Width="400" />
                             </DataGrid.Columns>
