@@ -6,9 +6,11 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v11.0": {
-      "EmbedDashboard/2.29.1": {
+      "EmbedDashboard/2.29.7": {
         "dependencies": {
+          "Microsoft.Bcl.Cryptography": "11.0.0-rc.3.26522.148",
           "Microsoft.Data.SqlClient": "8.0.0",
+          "SSH.NET": "2026.0.1",
           "System.Management": "11.0.0",
           "System.ServiceProcess.ServiceController": "11.0.0"
         },
@@ -16,18 +18,27 @@
           "EmbedDashboard.dll": {}
         }
       },
-      "Microsoft.Bcl.Cryptography/10.0.15": {
+      "BouncyCastle.Cryptography/2.7.0": {
         "runtime": {
-          "lib/net10.0/Microsoft.Bcl.Cryptography.dll": {
-            "assemblyVersion": "10.0.0.15",
-            "fileVersion": "10.0.1526.53008",
+          "lib/net6.0/BouncyCastle.Cryptography.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.7.0.16391",
+            "localPath": "BouncyCastle.Cryptography.dll"
+          }
+        }
+      },
+      "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
+        "runtime": {
+          "lib/net11.0/Microsoft.Bcl.Cryptography.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.26.52348",
             "localPath": "Microsoft.Bcl.Cryptography.dll"
           }
         }
       },
       "Microsoft.Data.SqlClient/8.0.0": {
         "dependencies": {
-          "Microsoft.Bcl.Cryptography": "10.0.15",
+          "Microsoft.Bcl.Cryptography": "11.0.0-rc.3.26522.148",
           "Microsoft.Data.SqlClient.Extensions.Abstractions": "8.0.0",
           "Microsoft.Data.SqlClient.Internal.Logging": "8.0.0",
           "Microsoft.Data.SqlClient.SNI.runtime": "8.0.0",
@@ -177,19 +188,19 @@
           "runtimes/win-arm64/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-arm64",
             "assetType": "native",
-            "fileVersion": "8.0.0.0",
+            "fileVersion": "0.0.0.0",
             "localPath": "runtimes/win-arm64/native/Microsoft.Data.SqlClient.SNI.dll"
           },
           "runtimes/win-x64/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-x64",
             "assetType": "native",
-            "fileVersion": "8.0.0.0",
+            "fileVersion": "0.0.0.0",
             "localPath": "runtimes/win-x64/native/Microsoft.Data.SqlClient.SNI.dll"
           },
           "runtimes/win-x86/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-x86",
             "assetType": "native",
-            "fileVersion": "8.0.0.0",
+            "fileVersion": "0.0.0.0",
             "localPath": "runtimes/win-x86/native/Microsoft.Data.SqlClient.SNI.dll"
           }
         }
@@ -209,6 +220,18 @@
             "assemblyVersion": "1.0.0.0",
             "fileVersion": "1.0.0.0",
             "localPath": "Microsoft.SqlServer.Server.dll"
+          }
+        }
+      },
+      "SSH.NET/2026.0.1": {
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0"
+        },
+        "runtime": {
+          "lib/net10.0/Renci.SshNet.dll": {
+            "assemblyVersion": "2026.0.1.1",
+            "fileVersion": "2026.0.1.1",
+            "localPath": "Renci.SshNet.dll"
           }
         }
       },
@@ -260,17 +283,24 @@
     }
   },
   "libraries": {
-    "EmbedDashboard/2.29.1": {
+    "EmbedDashboard/2.29.7": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "Microsoft.Bcl.Cryptography/10.0.15": {
+    "BouncyCastle.Cryptography/2.7.0": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-hJw6ERV3MBPjI/nhGPAUQMLBhc0xu2UPxcUuKPgrhsGiV0uKEcZknXICvo14PL+v37U9SdZFCUYo19qbkvLg3A==",
-      "path": "microsoft.bcl.cryptography/10.0.15",
-      "hashPath": "microsoft.bcl.cryptography.10.0.15.nupkg.sha512"
+      "sha512": "sha512-U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw==",
+      "path": "bouncycastle.cryptography/2.7.0",
+      "hashPath": "bouncycastle.cryptography.2.7.0.nupkg.sha512"
+    },
+    "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-clHP5joGX7jUE/R9xRWAHm7mqHahSIyrme7myp4zoBfhkeFGd7vckPN0vRegMqVOWnliO5vO89AIAKwdYfP4Hg==",
+      "path": "microsoft.bcl.cryptography/11.0.0-rc.3.26522.148",
+      "hashPath": "microsoft.bcl.cryptography.11.0.0-rc.3.26522.148.nupkg.sha512"
     },
     "Microsoft.Data.SqlClient/8.0.0": {
       "type": "package",
@@ -313,6 +343,13 @@
       "sha512": "sha512-N4KeF3cpcm1PUHym1RmakkzfkEv3GRMyofVv40uXsQhCQeglr2OHNcUk2WOG51AKpGO8ynGpo9M/kFXSzghwug==",
       "path": "microsoft.sqlserver.server/1.0.0",
       "hashPath": "microsoft.sqlserver.server.1.0.0.nupkg.sha512"
+    },
+    "SSH.NET/2026.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-74/nnq/n7EZLGLsUTt4aEE+/iet3B6ahi2iFfXgRXb6rNAvxsxLwbhLZ6lzITfAEB1vkmuAI3gXxOp2HcUMa2g==",
+      "path": "ssh.net/2026.0.1",
+      "hashPath": "ssh.net.2026.0.1.nupkg.sha512"
     },
     "System.Management/11.0.0": {
       "type": "package",

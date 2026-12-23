@@ -1,16 +1,18 @@
 {
   "version": 2,
-  "dgSpecHash": "3ipDofDDBHI=",
+  "dgSpecHash": "jqnMpgt8ksA=",
   "success": true,
-  "projectFilePath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+  "projectFilePath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.bcl.cryptography\\10.0.15\\microsoft.bcl.cryptography.10.0.15.nupkg.sha512",
+    "C:\\Users\\mikea\\.nuget\\packages\\bouncycastle.cryptography\\2.7.0\\bouncycastle.cryptography.2.7.0.nupkg.sha512",
+    "C:\\Users\\mikea\\.nuget\\packages\\microsoft.bcl.cryptography\\11.0.0-rc.3.26522.148\\microsoft.bcl.cryptography.11.0.0-rc.3.26522.148.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient\\8.0.0\\microsoft.data.sqlclient.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.extensions.abstractions\\8.0.0\\microsoft.data.sqlclient.extensions.abstractions.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.internal.logging\\8.0.0\\microsoft.data.sqlclient.internal.logging.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.data.sqlclient.sni.runtime\\8.0.0\\microsoft.data.sqlclient.sni.runtime.8.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.extensions.caching.memory\\10.0.15\\microsoft.extensions.caching.memory.10.0.15.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\microsoft.sqlserver.server\\1.0.0\\microsoft.sqlserver.server.1.0.0.nupkg.sha512",
+    "C:\\Users\\mikea\\.nuget\\packages\\ssh.net\\2026.0.1\\ssh.net.2026.0.1.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\system.management\\11.0.0\\system.management.11.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\system.serviceprocess.servicecontroller\\11.0.0\\system.serviceprocess.servicecontroller.11.0.0.nupkg.sha512",
     "C:\\Users\\mikea\\.nuget\\packages\\system.threading.ratelimiting\\10.0.15\\system.threading.ratelimiting.10.0.15.nupkg.sha512"

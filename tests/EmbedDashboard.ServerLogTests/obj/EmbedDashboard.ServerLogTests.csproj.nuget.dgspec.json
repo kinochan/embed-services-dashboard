@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj": {}
+    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj": {}
   },
   "projects": {
-    "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj": {
+    "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
+        "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
         "projectName": "EmbedDashboard.ServerLogTests",
-        "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
+        "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
         "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-        "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\obj\\",
+        "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -63,7 +63,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.101/PortableRuntimeIdentifierGraph.json",
           "packagesToPrune": {
             "Microsoft.CSharp": "(,4.7.32767]",
             "Microsoft.VisualBasic": "(,10.4.32767]",

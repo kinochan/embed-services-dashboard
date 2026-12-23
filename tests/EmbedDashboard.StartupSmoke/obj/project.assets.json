@@ -2,20 +2,33 @@
   "version": 4,
   "targets": {
     "net11.0-windows": {
-      "Microsoft.Bcl.Cryptography/10.0.15": {
+      "BouncyCastle.Cryptography/2.7.0": {
         "type": "package",
         "compile": {
-          "lib/net10.0/Microsoft.Bcl.Cryptography.dll": {
+          "lib/net6.0/BouncyCastle.Cryptography.dll": {
             "related": ".xml"
           }
         },
         "runtime": {
-          "lib/net10.0/Microsoft.Bcl.Cryptography.dll": {
+          "lib/net6.0/BouncyCastle.Cryptography.dll": {
+            "related": ".xml"
+          }
+        }
+      },
+      "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
+        "type": "package",
+        "compile": {
+          "lib/net11.0/Microsoft.Bcl.Cryptography.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.Bcl.Cryptography.dll": {
             "related": ".xml"
           }
         },
         "build": {
-          "buildTransitive/net8.0/_._": {}
+          "buildTransitive/net10.0/_._": {}
         }
       },
       "Microsoft.Data.SqlClient/8.0.0": {
@@ -200,6 +213,22 @@
           }
         }
       },
+      "SSH.NET/2026.0.1": {
+        "type": "package",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0"
+        },
+        "compile": {
+          "lib/net10.0/Renci.SshNet.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net10.0/Renci.SshNet.dll": {
+            "related": ".xml"
+          }
+        }
+      },
       "System.Management/11.0.0": {
         "type": "package",
         "compile": {
@@ -260,11 +289,13 @@
           "buildTransitive/net8.0/_._": {}
         }
       },
-      "EmbedDashboard/2.29.2": {
+      "EmbedDashboard/2.30.0": {
         "type": "project",
         "framework": ".NETCoreApp,Version=v11.0",
         "dependencies": {
+          "Microsoft.Bcl.Cryptography": "11.0.0-rc.3.26522.148",
           "Microsoft.Data.SqlClient": "8.0.0",
+          "SSH.NET": "2026.0.1",
           "System.Management": "11.0.0",
           "System.ServiceProcess.ServiceController": "11.0.0"
         },
@@ -281,33 +312,51 @@
     }
   },
   "libraries": {
-    "Microsoft.Bcl.Cryptography/10.0.15": {
-      "sha512": "hJw6ERV3MBPjI/nhGPAUQMLBhc0xu2UPxcUuKPgrhsGiV0uKEcZknXICvo14PL+v37U9SdZFCUYo19qbkvLg3A==",
+    "BouncyCastle.Cryptography/2.7.0": {
+      "sha512": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw==",
       "type": "package",
-      "path": "microsoft.bcl.cryptography/10.0.15",
+      "path": "bouncycastle.cryptography/2.7.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "LICENSE.md",
+        "README.md",
+        "bouncycastle.cryptography.2.7.0.nupkg.sha512",
+        "bouncycastle.cryptography.nuspec",
+        "lib/net461/BouncyCastle.Cryptography.dll",
+        "lib/net461/BouncyCastle.Cryptography.xml",
+        "lib/net6.0/BouncyCastle.Cryptography.dll",
+        "lib/net6.0/BouncyCastle.Cryptography.xml",
+        "lib/netstandard2.0/BouncyCastle.Cryptography.dll",
+        "lib/netstandard2.0/BouncyCastle.Cryptography.xml",
+        "packageIcon.png"
+      ]
+    },
+    "Microsoft.Bcl.Cryptography/11.0.0-rc.3.26522.148": {
+      "sha512": "clHP5joGX7jUE/R9xRWAHm7mqHahSIyrme7myp4zoBfhkeFGd7vckPN0vRegMqVOWnliO5vO89AIAKwdYfP4Hg==",
+      "type": "package",
+      "path": "microsoft.bcl.cryptography/11.0.0-rc.3.26522.148",
       "files": [
         ".nupkg.metadata",
         ".signature.p7s",
         "Icon.png",
         "PACKAGE.md",
         "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/net10.0/_._",
         "buildTransitive/net461/Microsoft.Bcl.Cryptography.targets",
         "buildTransitive/net462/_._",
-        "buildTransitive/net8.0/_._",
         "buildTransitive/netcoreapp2.0/Microsoft.Bcl.Cryptography.targets",
         "lib/net10.0/Microsoft.Bcl.Cryptography.dll",
         "lib/net10.0/Microsoft.Bcl.Cryptography.xml",
+        "lib/net11.0/Microsoft.Bcl.Cryptography.dll",
+        "lib/net11.0/Microsoft.Bcl.Cryptography.xml",
         "lib/net462/Microsoft.Bcl.Cryptography.dll",
         "lib/net462/Microsoft.Bcl.Cryptography.xml",
-        "lib/net8.0/Microsoft.Bcl.Cryptography.dll",
-        "lib/net8.0/Microsoft.Bcl.Cryptography.xml",
-        "lib/net9.0/Microsoft.Bcl.Cryptography.dll",
-        "lib/net9.0/Microsoft.Bcl.Cryptography.xml",
         "lib/netstandard2.0/Microsoft.Bcl.Cryptography.dll",
         "lib/netstandard2.0/Microsoft.Bcl.Cryptography.xml",
         "lib/netstandard2.1/Microsoft.Bcl.Cryptography.dll",
         "lib/netstandard2.1/Microsoft.Bcl.Cryptography.xml",
-        "microsoft.bcl.cryptography.10.0.15.nupkg.sha512",
+        "microsoft.bcl.cryptography.11.0.0-rc.3.26522.148.nupkg.sha512",
         "microsoft.bcl.cryptography.nuspec",
         "useSharedDesignerContext.txt"
       ]
@@ -501,6 +550,29 @@
         "microsoft.sqlserver.server.nuspec"
       ]
     },
+    "SSH.NET/2026.0.1": {
+      "sha512": "74/nnq/n7EZLGLsUTt4aEE+/iet3B6ahi2iFfXgRXb6rNAvxsxLwbhLZ6lzITfAEB1vkmuAI3gXxOp2HcUMa2g==",
+      "type": "package",
+      "path": "ssh.net/2026.0.1",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "README.md",
+        "SS-NET-icon-h500.png",
+        "lib/net10.0/Renci.SshNet.dll",
+        "lib/net10.0/Renci.SshNet.xml",
+        "lib/net462/Renci.SshNet.dll",
+        "lib/net462/Renci.SshNet.xml",
+        "lib/net8.0/Renci.SshNet.dll",
+        "lib/net8.0/Renci.SshNet.xml",
+        "lib/net9.0/Renci.SshNet.dll",
+        "lib/net9.0/Renci.SshNet.xml",
+        "lib/netstandard2.0/Renci.SshNet.dll",
+        "lib/netstandard2.0/Renci.SshNet.xml",
+        "ssh.net.2026.0.1.nupkg.sha512",
+        "ssh.net.nuspec"
+      ]
+    },
     "System.Management/11.0.0": {
       "sha512": "8x+8Jt/ASauIThRh7yT+kwiR7xmWbPMtTJ3p36EalBuOQZsq6NCqVejO3tlXaYQGb337zOATzrBqAzLgLa86Cg==",
       "type": "package",
@@ -589,7 +661,7 @@
         "useSharedDesignerContext.txt"
       ]
     },
-    "EmbedDashboard/2.29.2": {
+    "EmbedDashboard/2.30.0": {
       "type": "project",
       "path": "../../src/EmbedDashboard/EmbedDashboard.csproj",
       "msbuildProject": "../../src/EmbedDashboard/EmbedDashboard.csproj"
@@ -597,7 +669,7 @@
   },
   "projectFileDependencyGroups": {
     "net11.0-windows": [
-      "EmbedDashboard >= 2.29.2"
+      "EmbedDashboard >= 2.30.0"
     ]
   },
   "packageFolders": {
@@ -606,11 +678,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+      "projectUniqueName": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
       "projectName": "EmbedDashboard.StartupSmoke",
-      "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
+      "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\EmbedDashboard.StartupSmoke.csproj",
       "packagesPath": "C:\\Users\\mikea\\.nuget\\packages\\",
-      "outputPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
+      "outputPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.StartupSmoke\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "C:\\Users\\mikea\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -628,8 +700,8 @@
           "framework": "net11.0-windows7.0",
           "targetAlias": "net11.0-windows",
           "projectReferences": {
-            "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
-              "projectPath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
+            "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj": {
+              "projectPath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\src\\EmbedDashboard\\EmbedDashboard.csproj"
             }
           }
         }
@@ -669,7 +741,7 @@
             "privateAssets": "none"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.101/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.CSharp": "(,4.7.32767]",
           "Microsoft.Extensions.Caching.Abstractions": "(,11.0.32767]",

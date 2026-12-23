@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "yqgDwJy6C7g=",
+  "dgSpecHash": "G5GhrPT9Mbo=",
   "success": true,
-  "projectFilePath": "\\\\mbabackup\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
+  "projectFilePath": "\\\\MBABACKUP\\EMBEDBackup\\Mikes Scripts\\embed-services-dashboard\\tests\\EmbedDashboard.ServerLogTests\\EmbedDashboard.ServerLogTests.csproj",
   "expectedPackageFiles": [],
   "logs": []
 }
