@@ -18,7 +18,7 @@
             <TextBlock Text="Event: " FontWeight="SemiBold" />
             <TextBlock x:Name="EventNameText" FontWeight="SemiBold" />
         </StackPanel>
-        <TextBox x:Name="EventDetailsText" Grid.Row="2" IsReadOnly="True" TextWrapping="Wrap"
+        <TextBox x:Name="EventDetailsText" Grid.Row="2" IsReadOnly="True" TextWrapping="Wrap" FontSize="14"
                  VerticalScrollBarVisibility="Auto" />
         <TextBlock Grid.Row="3" Text="Full CEF log" FontWeight="SemiBold" Margin="0,12,0,6" />
         <TextBox x:Name="CefText" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap"

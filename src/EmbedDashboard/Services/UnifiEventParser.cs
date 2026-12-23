@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace EmbedDashboard.Services;
 
@@ -15,7 +17,18 @@ public sealed record UnifiLogEvent(
     string ClientIp = "",
     string DeviceIp = "",
     string DeviceName = "",
-    bool HasClientIdentity = false);
+    bool HasClientIdentity = false,
+    DateTimeOffset? EventAt = null,
+    string EventTimeSource = "",
+    string SyslogPrefix = "")
+{
+    public DateTimeOffset EffectiveAt => EventAt ?? ReceivedAt;
+    [JsonIgnore]
+    public DateTimeOffset EffectiveLocalAt => EffectiveAt.ToLocalTime();
+    public string TimeSource => EventAt.HasValue
+        ? (EventTimeSource.Length == 0 ? "CEF event time" : EventTimeSource)
+        : "Receipt time (fallback)";
+}
 
 public static partial class UnifiEventParser
 {
@@ -28,7 +41,8 @@ public static partial class UnifiEventParser
     [GeneratedRegex(@"(?<!\\)(?:^| )([A-Za-z][A-Za-z0-9_]*)=", RegexOptions.CultureInvariant)]
     private static partial Regex ExtensionKey();
 
-    public static bool TryParse(string text, DateTimeOffset receivedAt, out UnifiLogEvent? result)
+    public static bool TryParse(string text, DateTimeOffset receivedAt, out UnifiLogEvent? result,
+        TimeZoneInfo? syslogTimezone = null)
     {
         result = null;
         if (!TryReadCef(text, out var cef) || cef is null)
@@ -45,14 +59,82 @@ public static partial class UnifiEventParser
         var name = Clean(fields[5]);
         var hasClientIdentity = name.Contains("Client", StringComparison.OrdinalIgnoreCase) ||
             values.Keys.Any(key => key.StartsWith("UNIFIclient", StringComparison.OrdinalIgnoreCase));
+        var eventAt = ParseEventTime(Get("UNIFIutcTime"), receivedAt);
+        var timeSource = eventAt.HasValue ? "UNIFIutcTime" : "";
+        if (!eventAt.HasValue)
+        {
+            eventAt = ParseEventTime(Get("rt"), receivedAt);
+            if (eventAt.HasValue)
+                timeSource = "CEF rt";
+        }
+        if (!eventAt.HasValue && syslogTimezone is not null &&
+            TryParseSyslogTime(text, receivedAt, syslogTimezone, out var syslogAt))
+        {
+            eventAt = syslogAt;
+            timeSource = $"Syslog time ({syslogTimezone.Id}; year inferred)";
+        }
         result = new UnifiLogEvent(
             receivedAt, name, NormalizeMac(Get("UNIFIclientMac")), ap, signal, Get("reason"), Get("msg"),
             RawCef: cef.RawCef,
             ClientIp: Get("UNIFIclientIp"),
             DeviceIp: Get("UNIFIdeviceIp"),
             DeviceName: Get("UNIFIdeviceName"),
-            HasClientIdentity: hasClientIdentity);
+            HasClientIdentity: hasClientIdentity,
+            EventAt: eventAt,
+            EventTimeSource: timeSource,
+            SyslogPrefix: text[..text.IndexOf("CEF:", StringComparison.Ordinal)]);
         return true;
+    }
+
+    private static DateTimeOffset? ParseEventTime(string value, DateTimeOffset receivedAt)
+    {
+        DateTimeOffset timestamp;
+        if (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds))
+        {
+            try { timestamp = DateTimeOffset.FromUnixTimeMilliseconds(milliseconds); }
+            catch (ArgumentOutOfRangeException) { return null; }
+        }
+        else if (!Regex.IsMatch(value,
+                     @"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$",
+                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
+                 !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
+                     DateTimeStyles.None, out timestamp))
+            return null;
+
+        return timestamp.Year >= 2000 && timestamp <= receivedAt.AddMinutes(5) ? timestamp : null;
+    }
+
+    private static bool TryParseSyslogTime(string text, DateTimeOffset receivedAt,
+        TimeZoneInfo timezone, out DateTimeOffset timestamp)
+    {
+        timestamp = default;
+        var match = Regex.Match(text, @"^<\d{1,3}>(?<time>[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+",
+            RegexOptions.CultureInvariant);
+        if (!match.Success)
+            return false;
+        return TryParseYearlessTime(match.Groups["time"].Value, receivedAt, timezone, out timestamp);
+    }
+
+    internal static bool TryParseYearlessTime(string text, DateTimeOffset reference,
+        TimeZoneInfo timezone, out DateTimeOffset timestamp)
+    {
+        timestamp = default;
+        var localNow = TimeZoneInfo.ConvertTime(reference, timezone);
+        var normalized = Regex.Replace(text, @"\s+", " ");
+        if (!DateTime.TryParseExact($"{normalized} {localNow.Year}", "MMM d HH:mm:ss yyyy",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            return false;
+        if (local > localNow.DateTime.AddMinutes(5))
+        {
+            if (local - localNow.DateTime < TimeSpan.FromDays(180))
+                return false;
+            local = local.AddYears(-1);
+        }
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        if (timezone.IsInvalidTime(local) || timezone.IsAmbiguousTime(local))
+            return false;
+        timestamp = new DateTimeOffset(local, timezone.GetUtcOffset(local));
+        return timestamp <= reference.AddMinutes(5);
     }
 
     public static IReadOnlyList<KeyValuePair<string, string>> GetReadableCefFields(string text) =>

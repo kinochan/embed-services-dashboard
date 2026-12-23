@@ -4,6 +4,13 @@ using System.Text;
 using System.Text.Json;
 using EmbedDashboard.Services;
 
+TestDeepDiagnostics();
+if (args.Contains("--diagnostics-only"))
+{
+    Console.WriteLine("UniFi deep diagnostics tests passed.");
+    return;
+}
+
 const string site = "11111111-1111-1111-1111-111111111111";
 const string ap = "22222222-2222-2222-2222-222222222222";
 const string network = "33333333-3333-3333-3333-333333333333";
@@ -286,6 +293,152 @@ static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content =
 static void Require(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
+}
+
+static void TestDeepDiagnostics()
+{
+    var zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
+    var received = new DateTimeOffset(2026, 12, 23, 12, 10, 30, TimeSpan.FromHours(-8));
+    const string cef = "CEF:0|Ubiquiti|UniFi Network|9.3|401|WiFi Client Disconnected|2|UNIFIclientMac=AA:BB:CC:DD:EE:FF reason=8";
+    Require(UnifiEventParser.TryParse("<134>Dec 23 12:10:22 console " + cef, received, out var parsed, zone) &&
+            parsed?.EventAt == received.AddSeconds(-8) && parsed.TimeSource.Contains("year inferred") &&
+            parsed.SyslogPrefix == "<134>Dec 23 12:10:22 console ",
+        "Yearless syslog event time must use the configured timezone and inferred year.");
+    Require(UnifiEventParser.TryParse(cef + " rt=2026-12-23T12:10:24-08:00", received, out var rt, zone) &&
+            rt?.EventAt == received.AddSeconds(-6) && rt.TimeSource == "CEF rt",
+        "A zoned CEF rt must be used as event time.");
+    var sampleReceived = new DateTimeOffset(2026, 12, 23, 13, 24, 30, TimeSpan.FromHours(-8));
+    const string sampleUtc = "2026-12-23T21:23:22.123Z";
+    var sampleCef = cef + $" UNIFIutcTime={sampleUtc} rt=2026-12-23T21:24:00Z";
+    Require(UnifiEventParser.TryParse(sampleCef, sampleReceived, out var sample, zone) &&
+            sample?.EventAt == DateTimeOffset.Parse(sampleUtc) && sample.TimeSource == "UNIFIutcTime" &&
+            sample.EffectiveLocalAt.Offset == sample.EventAt.Value.ToLocalTime().Offset,
+        "UniFi's explicit event time must take precedence over CEF receipt time.");
+    Require(UnifiEventParser.TryParse(cef + " UNIFIutcTime=invalid rt=2026-12-23T21:24:00Z",
+                sampleReceived, out var invalidUtc, zone) && invalidUtc?.TimeSource == "CEF rt",
+        "An invalid UniFi timestamp must fall back to a valid CEF timestamp.");
+    Require(UnifiEventParser.TryParse(cef + " UNIFIutcTime=2026-12-23T21:23:22.123",
+                sampleReceived, out var noUtcOffset, zone) && noUtcOffset is { EventAt: null },
+        "An unzoned UniFi timestamp must not be interpreted as UTC.");
+    const string detailedCef =
+        "CEF:0|Ubiquiti|UniFi Network|11.1.65|401|WiFi Client Disconnected|2|" +
+        "UNIFIcategory=Client Devices UNIFIhost=Example Console " +
+        "UNIFIlastConnectedToDeviceName=Games AP UNIFIlastConnectedToDeviceIp=10.0.0.2 " +
+        "UNIFIlastConnectedToDeviceMac=00:11:22:33:44:55 UNIFIlastConnectedToDeviceModel=U6-Pro " +
+        "UNIFIlastConnectedToDeviceVersion=8.8.16 UNIFIclientAlias=Example Reader " +
+        "UNIFIclientHostname=STS001 UNIFIclientIp=10.0.0.23 UNIFIclientMac=AA:BB:CC:DD:EE:FF " +
+        "UNIFIwifiChannel=6 UNIFIwifiChannelWidth=20 UNIFIwifiName=ExampleWiFi UNIFIwifiBand=ng " +
+        "UNIFIwifiAirtimeUtilization=23 UNIFIwifiInterference=13 UNIFIlastConnectedToWiFiRssi=-65 " +
+        "UNIFIduration=12m 34s UNIFIusageDown=12.34 KB UNIFIusageUp=56.78 KB " +
+        "UNIFInetworkName=Example VLAN UNIFInetworkSubnet=10.0.0.0/24 UNIFInetworkVlan=20 " +
+        "UNIFIutcTime=2026-12-23T21:23:22.123Z UNIFIfutureField=preserved msg=Reader disconnected";
+    Require(UnifiEventParser.TryParse(detailedCef, sampleReceived, out var detailed) && detailed is not null,
+        "The representative CEF event must parse.");
+    var formatted = UnifiEventDetailsFormatter.Format(detailed!);
+    string[] expected =
+    [
+        "Event:", "Client:", "Alias: Example Reader", "Hostname: STS001", "MAC: AA:BB:CC:DD:EE:FF",
+        "Access point:", "Name: Games AP", "IP: 10.0.0.2", "Model: U6-Pro", "Firmware: 8.8.16",
+        "Wi-Fi:", "Channel: 6", "Channel width: 20", "Signal: -65", "Airtime utilization: 23",
+        "Interference: 13", "Network:", "VLAN ID: 20", "Time connected: 12m 34s",
+        "Data downloaded: 12.34 KB", "Data uploaded: 56.78 KB",
+        "Reported UTC time: 2026-12-23T21:23:22.123Z", "UNIFIfutureField: preserved",
+        "Details: Reader disconnected"
+    ];
+    Require(expected.All(formatted.Contains) &&
+            formatted.Contains($"Event time (local): {detailed!.EffectiveAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}") &&
+            !formatted.Contains("UNIFIwifiChannel:") &&
+            !formatted.Contains("Reason:") && formatted.IndexOf("Client:", StringComparison.Ordinal) <
+            formatted.IndexOf("Access point:", StringComparison.Ordinal),
+        "Known fields must appear in readable groups, unknown fields must be retained, and missing reasons must not be invented.");
+    Require(UnifiEventParser.TryParse(cef + " rt=2026-12-23T12:10:24", received, out var noZone, zone) &&
+            noZone is { EventAt: null } && noZone.TimeSource.Contains("fallback"),
+        "A timezone-free CEF rt without a usable syslog timestamp must fall back to receipt.");
+    Require(UnifiEventParser.TryParse(cef + " rt=12:10:24-08:00", received, out var noDate, zone) &&
+            noDate is { EventAt: null }, "A CEF time without an explicit date must not invent one.");
+    Require(UnifiEventParser.TryParse(cef + " rt=1798056624", received, out var seconds, zone) &&
+            seconds is { EventAt: null }, "Epoch seconds must not be interpreted as milliseconds in 1970.");
+    var epoch = received.AddSeconds(-6).ToUnixTimeMilliseconds();
+    Require(UnifiEventParser.TryParse(cef + $" rt={epoch}", received, out var epochEvent, zone) &&
+            epochEvent?.EventAt == received.AddSeconds(-6), "CEF epoch milliseconds must be parsed.");
+    var fallbackTime = new DateTimeOffset(2026, 11, 1, 2, 0, 0, TimeSpan.FromHours(-8));
+    Require(UnifiEventParser.TryParse("<134>Nov  1 01:30:00 console " + cef, fallbackTime, out var ambiguous, zone) &&
+            ambiguous?.EventAt is null, "Ambiguous daylight-saving timestamps must not be guessed.");
+    Require(UnifiEventParser.TryParse("<134>Dec 23 12:20:00 console " + cef, received, out var future, zone) &&
+            future?.EventAt is null, "Future clock skew must not be mistaken for the previous year.");
+    var newYear = new DateTimeOffset(2027, 1, 1, 0, 0, 3, TimeSpan.FromHours(-8));
+    Require(UnifiEventParser.TryParse("<134>Dec 31 23:59:59 console " + cef, newYear, out var rollover, zone) &&
+            rollover?.EventAt == newYear.AddSeconds(-4), "Year rollover was not inferred correctly.");
+
+    const string logLine = "Wed Dec 23 12:10:22 2026 daemon.info hostapd: wlan0: STA aa:bb:cc:dd:ee:ff IEEE 802.11: disassociated reason=8";
+    Require(UnifiApLogParser.TryParse(logLine, "10.0.0.2", "AP2", received, zone, out var apEvent) &&
+            apEvent?.EventAt == received.AddSeconds(-8) && apEvent.ClientMac == "AA:BB:CC:DD:EE:FF",
+        "AP log time, source and client identity must be parsed.");
+    Require(UnifiApLogParser.TryParse("Dec 23 12:10:24 hostapd: aa:bb:cc:dd:ee:ff WPA: handshake completed",
+                "10.0.0.2", "AP2", received, zone, out var handshake) && handshake is not null,
+        "Yearless AP WPA evidence must parse.");
+    Require(UnifiApLogParser.TryParse("Dec 23 12:10:24 hostapd: aa:bb:cc:dd:ee:ff 11:22:33:44:55:66",
+                "10.0.0.2", "AP2", received, zone, out var multiple) && multiple?.ClientMac == "ambiguous",
+        "A line with multiple MACs must not be attributed to an arbitrary client.");
+    Require(!UnifiApLogParser.TryParse("Nov  1 01:30:00 hostapd: aa:bb:cc:dd:ee:ff",
+                "10.0.0.2", "AP2", fallbackTime, zone, out _),
+        "Ambiguous AP timestamps must not be correlated.");
+
+    var selected = parsed ?? throw new Exception("Missing disconnect.");
+    var connect = selected with { Name = "WiFi Client Connected", EventAt = selected.EffectiveAt.AddSeconds(6) };
+    var otherAp = apEvent! with { AccessPointIp = "10.0.0.3", RawLine = "other AP must not appear" };
+    var text = UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!, handshake!, otherAp], "10.0.0.2");
+    Require(text.Contains("interval: 6 seconds") && text.Contains("reason=8") && text.Contains("handshake completed") &&
+            !text.Contains("other AP must not appear") && text.Contains("not a confirmed root cause"),
+        "Timeline must correlate the correct AP and report evidence and the observed interval.");
+    Require(!UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!], "").Contains("reason=8"),
+        "Ambiguous AP identity must not produce an AP log match.");
+    var otherClient = connect with { ClientMac = "00:11:22:33:44:55" };
+    Require(UnifiDiagnosticTimeline.Format(selected, [selected, otherClient], [], "").Contains("interval unavailable"),
+        "Another client's connection must not be used to calculate a reconnection interval.");
+
+    var directory = Path.Combine(Path.GetTempPath(), $"embed-network-test-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    var path = Path.Combine(directory, "history.json");
+    var exportPath = Path.Combine(directory, "events.csv");
+    try
+    {
+        var store = new NetworkEventHistoryStore(path);
+        File.WriteAllText(path, "{\"SaveHistory\":true,\"Events\":[]}");
+        Require(store.Load().ApEvents.Count == 0, "Existing history files must remain readable.");
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            SaveHistory = true,
+            Events = new[] { new { selected.ReceivedAt, selected.Name, selected.ClientMac, selected.AccessPoint,
+                selected.Signal, selected.Reason, selected.Message, selected.RawCef, selected.ClientIp,
+                selected.DeviceIp, selected.DeviceName, selected.HasClientIdentity } }
+        }));
+        Require(store.Load().Events.Single().TimeSource.Contains("fallback"),
+            "Legacy saved events must retain their receipt-time fallback.");
+        var oldSample = (sample ?? throw new Exception("Missing sample event.")) with
+            { EventAt = null, EventTimeSource = "" };
+        store.Save(true, [oldSample]);
+        var restoredSample = store.Load().Events.Single();
+        Require(restoredSample.EventAt == DateTimeOffset.Parse(sampleUtc) &&
+                restoredSample.TimeSource == "UNIFIutcTime" && restoredSample.RawCef == oldSample.RawCef,
+            "Previously saved raw UniFi events must recover a valid reported UTC time.");
+        store.Save(true, [selected], [apEvent!]);
+        var saved = store.Load();
+        Require(saved.Events.Single().EventAt == selected.EventAt &&
+                saved.Events.Single().SyslogPrefix == selected.SyslogPrefix &&
+                saved.ApEvents.Single().RawLine == logLine, "CEF and AP evidence must survive history persistence.");
+        NetworkEventHistoryStore.Export(exportPath, [selected]);
+        var export = File.ReadAllLines(exportPath);
+        Require(export.Length == 2 && export[0].StartsWith("Received (local),Event,Client MAC,") &&
+                export[0].EndsWith(",Event time,Time source") && export[1].Contains("year inferred"),
+            "CSV export must preserve existing columns and add the event time and its source.");
+    }
+    finally
+    {
+        if (File.Exists(path)) File.Delete(path);
+        if (File.Exists(exportPath)) File.Delete(exportPath);
+        Directory.Delete(directory);
+    }
 }
 
 static async Task<(int ExitCode, string Output, string Error)> RunMockFirewallScriptAsync(string mock, string script)

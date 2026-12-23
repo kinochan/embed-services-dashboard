@@ -239,6 +239,42 @@ internal static class Program
             ((Button)detailsWindow.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (Application.Current.Windows.OfType<NetworkEventDetailsWindow>().Any())
                 throw new InvalidOperationException("Event details window did not close.");
+            const string detailedMessage =
+                "CEF:0|Ubiquiti|UniFi Network|11.1.65|401|WiFi Client Disconnected|2|" +
+                "UNIFIcategory=Client Devices UNIFIhost=Example Console " +
+                "UNIFIlastConnectedToDeviceName=Games AP UNIFIlastConnectedToDeviceIp=10.0.0.2 " +
+                "UNIFIlastConnectedToDeviceMac=00:11:22:33:44:55 UNIFIlastConnectedToDeviceModel=U6-Pro " +
+                "UNIFIlastConnectedToDeviceVersion=8.8.16 UNIFIclientAlias=Example Reader " +
+                "UNIFIclientHostname=STS001 UNIFIclientIp=10.0.0.23 UNIFIclientMac=AA:BB:CC:DD:EE:FF " +
+                "UNIFIwifiChannel=6 UNIFIwifiChannelWidth=20 UNIFIwifiName=ExampleWiFi UNIFIwifiBand=ng " +
+                "UNIFIwifiAirtimeUtilization=23 UNIFIwifiInterference=13 UNIFIlastConnectedToWiFiRssi=-65 " +
+                "UNIFIduration=12m 34s UNIFIusageDown=12.34 KB UNIFIusageUp=56.78 KB " +
+                "UNIFInetworkName=Example VLAN UNIFInetworkSubnet=10.0.0.0/24 UNIFInetworkVlan=20 " +
+                "UNIFIutcTime=2026-12-23T21:23:22.123Z UNIFIfutureField=preserved msg=Reader disconnected";
+            if (!UnifiEventParser.TryParse(detailedMessage,
+                    new DateTimeOffset(2026, 12, 23, 21, 24, 0, TimeSpan.Zero), out var detailedEvent) ||
+                detailedEvent is null)
+                throw new InvalidOperationException("Could not parse detailed CEF event.");
+            var formattedWindow = new NetworkEventDetailsWindow(detailedEvent);
+            try
+            {
+                var formatted = ((TextBox)formattedWindow.FindName("EventDetailsText")).Text;
+                var expectedLines = new[]
+                {
+                    "Event:", "Client:", "Alias: Example Reader", "Hostname: STS001",
+                    "MAC: AA:BB:CC:DD:EE:FF", "Access point:", "Name: Games AP", "IP: 10.0.0.2",
+                    "Model: U6-Pro", "Firmware: 8.8.16", "Wi-Fi:", "Channel: 6",
+                    "Channel width: 20", "Signal: -65", "Airtime utilization: 23", "Interference: 13",
+                    "Network:", "VLAN ID: 20", "Time connected: 12m 34s", "Data downloaded: 12.34 KB",
+                    "Data uploaded: 56.78 KB", "Reported UTC time: 2026-12-23T21:23:22.123Z",
+                    "UNIFIfutureField: preserved", "Details: Reader disconnected"
+                };
+                if (expectedLines.Any(line => !formatted.Contains(line)) ||
+                    formatted.Contains("UNIFIwifiChannel:") ||
+                    ((TextBox)formattedWindow.FindName("CefText")).Text != detailedMessage)
+                    throw new InvalidOperationException("CEF details must show readable fields without losing unknown fields or raw CEF.");
+            }
+            finally { formattedWindow.Close(); }
             timeline.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
             {
                 RoutedEvent = Control.MouseDoubleClickEvent
@@ -630,11 +666,20 @@ internal static class Program
                 throw new InvalidOperationException("Restarting collection must retain events.");
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             PumpDispatcher(TimeSpan.FromMilliseconds(150));
+            var apLogs = (List<UnifiApLogEvent>)typeof(MainWindow)
+                .GetField("_networkApEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var apLogTime = DateTimeOffset.Now;
+            apLogs.Add(new UnifiApLogEvent(apLogTime, apLogTime, "10.0.0.2", "Test AP",
+                "0A:BE:DB:C8:0D:81", "hostapd", "test AP log"));
+            typeof(MainWindow).GetMethod("MarkNetworkHistoryDirty", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, null);
             typeof(MainWindow).GetMethod("SaveNetworkHistoryInBackground", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .Invoke(window, null);
             PumpDispatcher(TimeSpan.FromMilliseconds(500));
-            if (historyStore.Load().Events is not [var persisted] || persisted.RawCef != message)
-                throw new InvalidOperationException("Received CEF events must be saved with their full original text.");
+            var savedHistory = historyStore.Load();
+            if (savedHistory.Events is not [var persisted] || persisted.RawCef != message ||
+                savedHistory.ApEvents is not [var persistedAp] || persistedAp.RawLine != "test AP log")
+                throw new InvalidOperationException("CEF and AP events must be saved with their full original text.");
 
             var csvPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-export-{Guid.NewGuid():N}.csv");
             try
@@ -654,7 +699,7 @@ internal static class Program
                 parser.SetDelimiters(",");
                 var header = parser.ReadFields();
                 var row = parser.ReadFields();
-                if (header?.Length != 8 || row?.Length != 8 || row[1] != "CSV test" ||
+                if (header?.Length != 10 || row?.Length != 10 || row[1] != "CSV test" ||
                     row[5] != "'=1+2" || row[6] != "comma, \"quotes\"\nnext line" ||
                     row[7] != "CEF:0|test" || !parser.EndOfData)
                     throw new InvalidOperationException("CSV export must include only visible events and safely escape fields.");
@@ -727,6 +772,7 @@ internal static class Program
                 var clearedEvents = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
                     .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cleared)!;
                 if (clearedEvents.Count != 0 || historyStore.Load().Events.Count != 0 ||
+                    historyStore.Load().ApEvents.Count != 0 ||
                     !((Button)cleared.FindName("NetworkStopButton")).IsEnabled)
                     throw new InvalidOperationException("Clear must remove all saved and retained events even when filtered.");
                 client.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, port));

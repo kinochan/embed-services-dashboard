@@ -9,6 +9,7 @@ internal sealed class NetworkCollectionSettings
     public string SenderAddress { get; set; } = "";
     public int Port { get; set; } = 5514;
     public bool AutoStart { get; set; }
+    public string SyslogTimezone { get; set; } = "Pacific Standard Time";
 }
 
 internal sealed class NetworkCollectionSettingsStore

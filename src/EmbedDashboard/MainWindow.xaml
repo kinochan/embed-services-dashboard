@@ -1241,6 +1241,8 @@
                                 <TextBox x:Name="NetworkSenderInput" Width="110" Margin="0,0,10,4" />
                                 <TextBlock Text="UDP port:" VerticalAlignment="Center" Margin="0,0,4,0" />
                                 <TextBox x:Name="NetworkPortInput" Text="5514" Width="65" Margin="0,0,10,4" />
+                                <TextBlock Text="Syslog timezone:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                <TextBox x:Name="NetworkSyslogTimezoneInput" Text="Pacific Standard Time" Width="150" Margin="0,0,10,4" />
                                 <Button x:Name="NetworkStartButton" Content="Start log collection" Click="NetworkStart_Click" Margin="0,0,6,4" />
                                 <Button x:Name="NetworkStopButton" Content="Stop" Click="NetworkStop_Click" IsEnabled="False" Margin="0,0,6,4" />
                                 <StackPanel x:Name="NetworkCollectionIndicator" Orientation="Horizontal" Focusable="True"
@@ -1268,6 +1270,8 @@
                                 <Button x:Name="NetworkFirewallButton" Content="Allow UniFi UDP in Firewall"
                                         ToolTip="After confirmation, allow the configured sender and UDP port through Windows Firewall."
                                         Click="NetworkFirewall_Click" Margin="12,0,0,4" />
+                                <Button x:Name="NetworkApCollectionButton" Content="Start AP logs..."
+                                        Click="NetworkApCollection_Click" Margin="12,0,0,4" />
                             </WrapPanel>
                             <TextBlock x:Name="NetworkCollectionStatus" Text="Collection stopped. Configure UniFi to send CEF syslog to this PC and port."
                                        Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource StoppedColor}" Margin="0,4,0,0" />
@@ -1279,6 +1283,9 @@
                                        Style="{StaticResource NetworkOptionalStatusStyle}"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkFirewallStatus" TextWrapping="Wrap"
+                                       Style="{StaticResource NetworkOptionalStatusStyle}"
+                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <TextBlock x:Name="NetworkApCollectionStatus" TextWrapping="Wrap"
                                        Style="{StaticResource NetworkOptionalStatusStyle}"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkDeviceFilterStatus" Visibility="Collapsed" TextWrapping="Wrap"
@@ -1312,7 +1319,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <TextBlock Text="Events use receipt time; UDP can lose or spoof messages. Saved history and exports can contain sensitive network details."
+                            <TextBlock Text="Events use source time when available, otherwise receipt time; UDP can lose or spoof messages. Saved history and exports can contain sensitive network details."
                                        TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
@@ -1321,7 +1328,7 @@
                                    VerticalAlignment="Center" Margin="0,0,12,0" />
                         <TextBlock Text="Event window:" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <ComboBox x:Name="NetworkEventWindow" SelectedIndex="2" SelectionChanged="NetworkEventWindow_Changed"
-                                  ToolTip="Filter the timeline by event receipt time.">
+                                  ToolTip="Filter by source event time when available, otherwise receipt time.">
                             <ComboBoxItem Content="Last 3 hours" />
                             <ComboBoxItem Content="Last 6 hours" />
                             <ComboBoxItem Content="Last 12 hours" />
@@ -1354,7 +1361,8 @@
                                 </Style>
                             </DataGrid.RowStyle>
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Received (local)" Binding="{Binding ReceivedAt, StringFormat=yyyy-MM-dd HH:mm:ss zzz}" Width="180" />
+                                <DataGridTextColumn Header="Event time (local)" Binding="{Binding EffectiveLocalAt, StringFormat=yyyy-MM-dd HH:mm:ss zzz}" Width="180" />
+                                <DataGridTextColumn Header="Time source" Binding="{Binding TimeSource}" Width="160" />
                                 <DataGridTextColumn Header="Event" Binding="{Binding Name}" Width="190" />
                                 <DataGridTextColumn Header="Client MAC" Binding="{Binding ClientMac}" Width="135" />
                                 <DataGridTextColumn Header="AP / device" Binding="{Binding AccessPoint}" Width="140" />

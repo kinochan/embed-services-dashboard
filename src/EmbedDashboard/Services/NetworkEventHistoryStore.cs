@@ -9,6 +9,7 @@ internal sealed class NetworkEventHistory
 {
     public bool SaveHistory { get; set; }
     public List<UnifiLogEvent> Events { get; set; } = [];
+    public List<UnifiApLogEvent> ApEvents { get; set; } = [];
     public Guid Version { get; set; }
 }
 
@@ -43,8 +44,23 @@ internal sealed class NetworkEventHistoryStore
                     item.ReceivedAt == default || item.Name is null || item.ClientMac is null ||
                     item.AccessPoint is null || item.Signal is null || item.Reason is null ||
                     item.Message is null || item.RawCef is null || item.ClientIp is null ||
-                    item.DeviceIp is null || item.DeviceName is null))
+                    item.DeviceIp is null || item.DeviceName is null || item.EventTimeSource is null ||
+                    item.SyslogPrefix is null))
                 throw new InvalidDataException("Saved network event history contains an invalid event.");
+            if (history.ApEvents is null || history.ApEvents.Any(item => item is null ||
+                    item.EventAt == default || item.CollectedAt == default || item.AccessPointIp is null ||
+                    item.AccessPointName is null || item.ClientMac is null || item.Source is null || item.RawLine is null))
+                throw new InvalidDataException("Saved network event history contains an invalid AP event.");
+            for (var index = 0; index < history.Events.Count; index++)
+            {
+                var item = history.Events[index];
+                if ((item.EventAt.HasValue && item.EventTimeSource == "UNIFIutcTime") ||
+                    !item.RawCef.Contains("UNIFIutcTime=", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (UnifiEventParser.TryParse(item.RawCef, item.ReceivedAt, out var parsed) &&
+                    parsed is { EventTimeSource: "UNIFIutcTime" })
+                    history.Events[index] = item with { EventAt = parsed.EventAt, EventTimeSource = parsed.EventTimeSource };
+            }
             return history;
         }
         catch (FileNotFoundException)
@@ -57,7 +73,8 @@ internal sealed class NetworkEventHistoryStore
         }
     }
 
-    public Guid Save(bool enabled, IReadOnlyCollection<UnifiLogEvent> events)
+    public Guid Save(bool enabled, IReadOnlyCollection<UnifiLogEvent> events,
+        IReadOnlyCollection<UnifiApLogEvent>? apEvents = null)
     {
         var directory = Path.GetDirectoryName(_path)
             ?? throw new InvalidOperationException("Could not resolve the network event history directory.");
@@ -67,7 +84,10 @@ internal sealed class NetworkEventHistoryStore
         try
         {
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                JsonSerializer.Serialize(stream, new NetworkEventHistory { SaveHistory = enabled, Events = events.ToList(), Version = version });
+                JsonSerializer.Serialize(stream, new NetworkEventHistory
+                {
+                    SaveHistory = enabled, Events = events.ToList(), ApEvents = apEvents?.ToList() ?? [], Version = version
+                });
             File.Move(temporaryPath, _path, overwrite: true);
             return version;
         }
@@ -81,13 +101,14 @@ internal sealed class NetworkEventHistoryStore
     public static void Export(string path, IEnumerable<UnifiLogEvent> events)
     {
         using var writer = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        writer.WriteLine("Received (local),Event,Client MAC,AP / device,Signal,Reason,Details,CEF log");
+        writer.WriteLine("Received (local),Event,Client MAC,AP / device,Signal,Reason,Details,CEF log,Event time,Time source");
         foreach (var item in events)
         {
             var fields = new[]
             {
                 item.ReceivedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
-                item.Name, item.ClientMac, item.AccessPoint, item.Signal, item.Reason, item.Message, item.RawCef
+                item.Name, item.ClientMac, item.AccessPoint, item.Signal, item.Reason, item.Message, item.RawCef,
+                item.EffectiveAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture), item.TimeSource
             };
             writer.WriteLine(string.Join(",", fields.Select(HistoryStore.EscapeExportField)));
         }

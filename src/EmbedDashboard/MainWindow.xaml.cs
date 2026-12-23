@@ -246,6 +246,7 @@ public string DashboardTitle { get; } =
             _deviceTimer.Stop();
             _networkTimer.Stop();
             StopNetworkDiagnostics();
+            StopApLogCollection();
         };
     }
 

@@ -49,7 +49,9 @@ public partial class MainWindow
     private int _networkHistoryRevision;
     private int _networkPendingRevision;
     private UnifiLogEvent[] _networkSavedEvents = [];
-    private Task<(UnifiLogEvent[] Events, Guid Version)>? _networkHistoryWrite;
+    private readonly List<UnifiApLogEvent> _networkApEvents = [];
+    private UnifiApLogEvent[] _networkSavedApEvents = [];
+    private Task<(UnifiLogEvent[] Events, UnifiApLogEvent[] ApEvents, Guid Version)>? _networkHistoryWrite;
     private FileStream? _networkHistoryLease;
     private Guid _networkHistoryVersion;
 
@@ -58,7 +60,7 @@ public partial class MainWindow
         _networkEventView = CollectionViewSource.GetDefaultView(_networkEvents);
         _networkEventView.Filter = item =>
         {
-            if (item is not UnifiLogEvent logEvent || logEvent.ReceivedAt < _networkWindowStart)
+            if (item is not UnifiLogEvent logEvent || logEvent.EffectiveAt < _networkWindowStart)
                 return false;
             if (NetworkListedDevicesOnly.IsChecked == true && !MatchesListedNetworkDevice(logEvent))
                 return false;
@@ -89,6 +91,7 @@ public partial class MainWindow
             NetworkBindInput.Text = settings.BindAddress;
             NetworkSenderInput.Text = settings.SenderAddress;
             NetworkPortInput.Text = settings.Port.ToString(CultureInfo.InvariantCulture);
+            NetworkSyslogTimezoneInput.Text = settings.SyslogTimezone;
             NetworkAutoStart.IsChecked = settings.AutoStart;
             NetworkSettingsStatus.Text = settings.AutoStart
                 ? "Saved settings loaded; collection will start when the dashboard opens."
@@ -130,11 +133,15 @@ public partial class MainWindow
             var history = _networkEventHistoryStore.Load();
             _networkHistoryVersion = history.Version;
             var cutoff = DateTimeOffset.Now.AddHours(-24);
-            var retained = history.Events.Where(item => item.ReceivedAt >= cutoff)
-                .OrderByDescending(item => item.ReceivedAt).Take(NetworkEventLimit).ToArray();
-            if (retained.Length != history.Events.Count)
-                _networkHistoryVersion = _networkEventHistoryStore.Save(history.SaveHistory, retained);
+            var retained = history.Events.Where(item => item.EffectiveAt >= cutoff)
+                .OrderByDescending(item => item.EffectiveAt).Take(NetworkEventLimit).ToArray();
+            var apRetained = history.ApEvents.Where(item => item.EventAt >= cutoff)
+                .OrderByDescending(item => item.EventAt).Take(NetworkEventLimit).ToArray();
+            if (retained.Length != history.Events.Count || apRetained.Length != history.ApEvents.Count)
+                _networkHistoryVersion = _networkEventHistoryStore.Save(history.SaveHistory, retained, apRetained);
             _networkSavedEvents = retained;
+            _networkSavedApEvents = apRetained;
+            _networkApEvents.AddRange(apRetained);
             foreach (var item in retained)
                 _networkEvents.Add(item);
             _networkHistoryEnabled = history.SaveHistory;
@@ -198,6 +205,7 @@ public partial class MainWindow
         {
             var result = task.GetAwaiter().GetResult();
             _networkSavedEvents = result.Events;
+            _networkSavedApEvents = result.ApEvents;
             _networkHistoryVersion = result.Version;
             if (_networkHistoryRevision == _networkPendingRevision)
                 _networkHistoryDirty = false;
@@ -233,12 +241,13 @@ public partial class MainWindow
             return;
         }
         var snapshot = _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents;
+        var apSnapshot = _networkHistoryEnabled ? _networkApEvents.ToArray() : _networkSavedApEvents;
         var enabled = _networkHistoryEnabled;
         _networkPendingRevision = _networkHistoryRevision;
         var task = Task.Run(() =>
         {
-            var version = _networkEventHistoryStore.Save(enabled, snapshot);
-            return (snapshot, version);
+            var version = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot);
+            return (snapshot, apSnapshot, version);
         });
         _networkHistoryWrite = task;
         try
@@ -266,8 +275,10 @@ public partial class MainWindow
             AcquireNetworkHistoryLease(checkVersion: true);
             UpdateNetworkDiagnostics();
             var snapshot = _networkEvents.ToArray();
-            _networkHistoryVersion = _networkEventHistoryStore.Save(enabled, snapshot);
+            var apSnapshot = _networkApEvents.ToArray();
+            _networkHistoryVersion = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot);
             _networkSavedEvents = snapshot;
+            _networkSavedApEvents = apSnapshot;
             _networkHistoryEnabled = enabled;
             _networkHistoryDirty = false;
             _networkHistoryRevision++;
@@ -297,7 +308,8 @@ public partial class MainWindow
         {
             AcquireNetworkHistoryLease(checkVersion: true);
             _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled,
-                _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents);
+                _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents,
+                _networkHistoryEnabled ? _networkApEvents.ToArray() : _networkSavedApEvents);
             _networkHistoryDirty = false;
             if (!_networkHistoryEnabled)
                 ReleaseNetworkHistoryLease();
@@ -341,7 +353,7 @@ public partial class MainWindow
     private void NetworkClear_Click(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show(this,
-                "Clear all retained and saved UniFi events, including events hidden by filters? Collection will continue.",
+                "Clear all retained and saved UniFi CEF events and AP logs, including events hidden by filters? Collection will continue.",
                 "Clear UniFi events", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             ClearNetworkHistory();
     }
@@ -354,7 +366,10 @@ public partial class MainWindow
             AcquireNetworkHistoryLease(checkVersion: false);
             _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled, []);
             _networkEvents.Clear();
+            _networkApEvents.Clear();
+            _apLogClearBefore = DateTimeOffset.Now;
             _networkSavedEvents = [];
+            _networkSavedApEvents = [];
             _networkHistoryAvailable = true;
             NetworkSaveHistory.IsEnabled = true;
             _networkHistoryDirty = false;
@@ -365,7 +380,7 @@ public partial class MainWindow
             NetworkHistoryStatus.Text = _networkHistoryEnabled
                 ? "Event history saving is on."
                 : "Event history saving is off.";
-            NetworkEventActionStatus.Text = "All retained and saved UniFi events were cleared.";
+            NetworkEventActionStatus.Text = "All retained and saved UniFi events and AP logs were cleared.";
             UpdateNetworkDiagnostics();
             if (!_networkHistoryEnabled)
                 ReleaseNetworkHistoryLease();
@@ -414,7 +429,17 @@ public partial class MainWindow
     private void NetworkEventRow_DoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is DataGridRow { Item: UnifiLogEvent logEvent })
-            new NetworkEventDetailsWindow(logEvent) { Owner = this }.Show();
+        {
+            var matches = AccessPointRows.Where(ap =>
+                    (logEvent.DeviceIp.Length > 0 && ap.Ip.Equals(logEvent.DeviceIp, StringComparison.OrdinalIgnoreCase)) ||
+                    (logEvent.AccessPoint.Length > 0 &&
+                     (ap.Name.Equals(logEvent.AccessPoint, StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(ap.Unifi?.Name, logEvent.AccessPoint, StringComparison.OrdinalIgnoreCase))))
+                .Select(ap => ap.Ip).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var apIp = matches.Length == 1 ? matches[0] : "";
+            new NetworkEventDetailsWindow(logEvent, _networkEvents.ToArray(), _networkApEvents.ToArray(), apIp)
+                { Owner = this }.Show();
+        }
     }
 
     private void NetworkEventWindow_Changed(object sender, SelectionChangedEventArgs e)
@@ -446,7 +471,8 @@ public partial class MainWindow
                 BindAddress = bind.ToString(),
                 SenderAddress = sender.ToString(),
                 Port = port,
-                AutoStart = NetworkAutoStart.IsChecked == true
+                AutoStart = NetworkAutoStart.IsChecked == true,
+                SyslogTimezone = NetworkSyslogTimezoneInput.Text.Trim()
             });
             NetworkSettingsStatus.Text = NetworkAutoStart.IsChecked == true
                 ? "Settings saved; collection will start when the dashboard opens."
@@ -472,6 +498,15 @@ public partial class MainWindow
             NetworkSettingsStatus.Text = "Enter a valid local bind IPv4, a unicast UniFi sender IPv4, and a UDP port from 1 to 65535 before saving.";
             return;
         }
+        try
+        {
+            TimeZoneInfo.FindSystemTimeZoneById(NetworkSyslogTimezoneInput.Text.Trim());
+        }
+        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            NetworkSettingsStatus.Text = $"Invalid syslog timezone: {exception.Message}";
+            return;
+        }
         SaveNetworkCollectionSettings(bind, expectedSender, port);
     }
 
@@ -482,6 +517,19 @@ public partial class MainWindow
     {
         if (_networkCancellation is not null)
             return;
+
+        TimeZoneInfo syslogTimezone;
+        try
+        {
+            syslogTimezone = TimeZoneInfo.FindSystemTimeZoneById(NetworkSyslogTimezoneInput.Text.Trim());
+        }
+        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            _networkListenerStatus = $"Invalid syslog timezone: {exception.Message}";
+            _networkListenerError = true;
+            UpdateNetworkDiagnostics();
+            return;
+        }
 
         if (!TryParseNetworkEndpoint(NetworkBindInput.Text, NetworkSenderInput.Text, NetworkPortInput.Text,
                 out var bind, out var expectedSender, out var port))
@@ -519,7 +567,7 @@ public partial class MainWindow
         _networkListenerError = false;
         NetworkStartButton.IsEnabled = false;
         NetworkStopButton.IsEnabled = true;
-        NetworkBindInput.IsEnabled = NetworkSenderInput.IsEnabled = NetworkPortInput.IsEnabled = false;
+        NetworkBindInput.IsEnabled = NetworkSenderInput.IsEnabled = NetworkPortInput.IsEnabled = NetworkSyslogTimezoneInput.IsEnabled = false;
         UpdateNetworkDiagnostics();
 
         try
@@ -547,13 +595,16 @@ public partial class MainWindow
                     continue;
                 }
 
-                if (!UnifiEventParser.TryParse(text, DateTimeOffset.Now, out var logEvent) || logEvent is null)
+                if (!UnifiEventParser.TryParse(text, DateTimeOffset.Now, out var logEvent, syslogTimezone) || logEvent is null)
                 {
                     _networkMalformed++;
                     continue;
                 }
 
-                _networkEvents.Insert(0, logEvent);
+                var insertAt = 0;
+                while (insertAt < _networkEvents.Count && _networkEvents[insertAt].EffectiveAt > logEvent.EffectiveAt)
+                    insertAt++;
+                _networkEvents.Insert(insertAt, logEvent);
                 if (_networkHistoryEnabled)
                     MarkNetworkHistoryDirty();
                 if (_networkEvents.Count > NetworkEventLimit)
@@ -596,7 +647,7 @@ public partial class MainWindow
             _networkCancellation = null;
             NetworkStartButton.IsEnabled = true;
             NetworkStopButton.IsEnabled = false;
-            NetworkBindInput.IsEnabled = NetworkSenderInput.IsEnabled = NetworkPortInput.IsEnabled = true;
+            NetworkBindInput.IsEnabled = NetworkSenderInput.IsEnabled = NetworkPortInput.IsEnabled = NetworkSyslogTimezoneInput.IsEnabled = true;
             UpdateNetworkDiagnostics();
         }
     }
@@ -680,7 +731,7 @@ public partial class MainWindow
         var cutoff = now.AddMinutes(-5);
         foreach (var logEvent in _networkEvents)
         {
-            if (logEvent.ReceivedAt < cutoff || logEvent.ReceivedAt > now || !predicate(logEvent))
+            if (logEvent.EffectiveAt < cutoff || logEvent.EffectiveAt > now || !predicate(logEvent))
                 continue;
 
             ReaderRow? reader = null;
@@ -707,11 +758,11 @@ public partial class MainWindow
         var warnings = GetRecentReaderEvents(now, readers, IsReaderDisconnect)
             .Where(item => item.Value.Count > 3)
             .Select(item => (Reader: item.Key, Count: item.Value.Count,
-                Latest: item.Value.MaxBy(logEvent => logEvent.ReceivedAt)!))
-            .OrderByDescending(item => item.Latest.ReceivedAt)
+                Latest: item.Value.MaxBy(logEvent => logEvent.EffectiveAt)!))
+            .OrderByDescending(item => item.Latest.EffectiveAt)
             .Select(item =>
                 $"Reader {item.Reader.ReaderId} ({item.Reader.Description}, {item.Reader.Ip}): " +
-                $"{item.Count} disconnect events in 5 minutes; latest {item.Latest.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz}; " +
+                $"{item.Count} disconnect events in 5 minutes; latest {item.Latest.EffectiveLocalAt:yyyy-MM-dd HH:mm:ss zzz} ({item.Latest.TimeSource}); " +
                 $"AP: {(item.Latest.AccessPoint.Length > 0 ? item.Latest.AccessPoint : "not reported")}; " +
                 $"reason: {(item.Latest.Reason.Length > 0 ? item.Latest.Reason : "not reported")}.")
             .ToArray();
@@ -728,15 +779,15 @@ public partial class MainWindow
     {
         var warnings = GetRecentReaderEvents(now, readers, IsReaderRoaming)
             .Where(item => item.Value.Count > 3)
-            .Select(item => (Reader: item.Key, Events: item.Value.OrderBy(logEvent => logEvent.ReceivedAt).ToArray()))
-            .OrderByDescending(item => item.Events[^1].ReceivedAt)
+            .Select(item => (Reader: item.Key, Events: item.Value.OrderBy(logEvent => logEvent.EffectiveAt).ToArray()))
+            .OrderByDescending(item => item.Events[^1].EffectiveAt)
             .Select(item =>
             {
                 var latest = item.Events[^1];
                 var accessPoints = item.Events.Select(logEvent => logEvent.AccessPoint)
                     .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 return $"Reader {item.Reader.ReaderId} ({item.Reader.Description}, {item.Reader.Ip}): " +
-                       $"{item.Events.Length} roaming-related events in 5 minutes; latest {latest.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz} " +
+                       $"{item.Events.Length} roaming-related events in 5 minutes; latest {latest.EffectiveLocalAt:yyyy-MM-dd HH:mm:ss zzz} ({latest.TimeSource}) " +
                        $"({latest.Name}); APs reported: {(accessPoints.Length > 0 ? string.Join(", ", accessPoints) : "not reported")}.";
             }).ToArray();
         NetworkRoamingWarnings.ItemsSource = warnings;
@@ -764,7 +815,7 @@ public partial class MainWindow
         var matched = new List<(AccessPointRow Ap, UnifiLogEvent Event)>();
         foreach (var logEvent in _networkEvents)
         {
-            if (logEvent.ReceivedAt < _networkWindowStart || logEvent.ReceivedAt > now || !IsApHealthEvent(logEvent))
+            if (logEvent.EffectiveAt < _networkWindowStart || logEvent.EffectiveAt > now || !IsApHealthEvent(logEvent))
                 continue;
             AccessPointRow? ap;
             if (logEvent.DeviceIp.Length > 0)
@@ -774,9 +825,9 @@ public partial class MainWindow
             if (ap is not null)
                 matched.Add((ap, logEvent));
         }
-        var recent = matched.OrderByDescending(item => item.Event.ReceivedAt).Take(10)
+        var recent = matched.OrderByDescending(item => item.Event.EffectiveAt).Take(10)
             .Select(item =>
-                $"{item.Event.ReceivedAt:yyyy-MM-dd HH:mm:ss zzz} - {item.Ap.Name} ({item.Ap.Ip}): {item.Event.Name}" +
+                $"{item.Event.EffectiveLocalAt:yyyy-MM-dd HH:mm:ss zzz} ({item.Event.TimeSource}) - {item.Ap.Name} ({item.Ap.Ip}): {item.Event.Name}" +
                 (item.Event.Reason.Length > 0 ? $"; reason: {item.Event.Reason}" : "") +
                 (item.Event.Message.Length > 0 ? $"; {item.Event.Message}" : ""))
             .ToArray();
@@ -801,15 +852,22 @@ public partial class MainWindow
         };
         _networkWindowStart = now.AddHours(-hours);
         var retentionCutoff = now.AddHours(-24);
-        while (_networkEvents.Count > 0 && _networkEvents[^1].ReceivedAt < retentionCutoff)
+        while (_networkEvents.Count > 0 && _networkEvents[^1].EffectiveAt < retentionCutoff)
         {
             _networkEvents.RemoveAt(_networkEvents.Count - 1);
             if (_networkHistoryEnabled)
                 MarkNetworkHistoryDirty();
         }
-        if (!_networkHistoryEnabled && _networkSavedEvents.Any(item => item.ReceivedAt < retentionCutoff))
+        if (!_networkHistoryEnabled && _networkSavedEvents.Any(item => item.EffectiveAt < retentionCutoff))
         {
-            _networkSavedEvents = _networkSavedEvents.Where(item => item.ReceivedAt >= retentionCutoff).ToArray();
+            _networkSavedEvents = _networkSavedEvents.Where(item => item.EffectiveAt >= retentionCutoff).ToArray();
+            MarkNetworkHistoryDirty();
+        }
+        if (_networkApEvents.RemoveAll(item => item.EventAt < retentionCutoff) > 0 && _networkHistoryEnabled)
+            MarkNetworkHistoryDirty();
+        if (!_networkHistoryEnabled && _networkSavedApEvents.Any(item => item.EventAt < retentionCutoff))
+        {
+            _networkSavedApEvents = _networkSavedApEvents.Where(item => item.EventAt >= retentionCutoff).ToArray();
             MarkNetworkHistoryDirty();
         }
         var readers = ReaderRows.Where(row => !string.IsNullOrWhiteSpace(row.ReaderId)).ToArray();
