@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text;
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Sockets;
 using System.Windows.Controls;
@@ -131,6 +132,7 @@ internal static class Program
         static void CheckNetworkDiagnostics(MainWindow window, NetworkCollectionSettingsStore settingsStore, string settingsPath,
             NetworkEventHistoryStore historyStore, string historyPath)
         {
+            CheckApSshLogin();
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             var tabs = (TabControl)window.FindName("DashboardTabs");
             var tabNames = tabs.Items.OfType<TabItem>().Select(tab => tab.Header?.ToString()).ToArray();
@@ -258,7 +260,13 @@ internal static class Program
             var formattedWindow = new NetworkEventDetailsWindow(detailedEvent);
             try
             {
-                var formatted = ((TextBox)formattedWindow.FindName("EventDetailsText")).Text;
+                var formattedText = (TextBox)formattedWindow.FindName("EventDetailsText");
+                var showAllFields = (CheckBox)formattedWindow.FindName("ShowFullEventDetails");
+                if (showAllFields.IsChecked != false || formattedText.Text.Contains("CEF header:") ||
+                    !formattedText.Text.Contains("Alias: Example Reader"))
+                    throw new InvalidOperationException("Event details must open with a concise view.");
+                showAllFields.IsChecked = true;
+                var formatted = formattedText.Text;
                 var expectedLines = new[]
                 {
                     "Event:", "Client:", "Alias: Example Reader", "Hostname: STS001",
@@ -273,6 +281,9 @@ internal static class Program
                     formatted.Contains("UNIFIwifiChannel:") ||
                     ((TextBox)formattedWindow.FindName("CefText")).Text != detailedMessage)
                     throw new InvalidOperationException("CEF details must show readable fields without losing unknown fields or raw CEF.");
+                showAllFields.IsChecked = false;
+                if (formattedText.Text.Contains("CEF header:") || !formattedText.Text.Contains("Details: Reader disconnected"))
+                    throw new InvalidOperationException("Turning off full event details must restore the concise view.");
             }
             finally { formattedWindow.Close(); }
             timeline.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
@@ -648,6 +659,16 @@ internal static class Program
             var saveHistory = (CheckBox)window.FindName("NetworkSaveHistory");
             if (saveHistory.IsChecked == true || events.Count != 0 || historyStore.Load().Events.Count != 0)
                 throw new InvalidOperationException("History saving must default off and clearing must remove retained events.");
+            var sessionEvent = new UnifiLogEvent(DateTimeOffset.Now.AddSeconds(-1), "WiFi Client Disconnected",
+                "0A:BE:DB:C8:0D:81", "", "", "", "", "CEF:0|session-only");
+            events.Add(sessionEvent);
+            var sessionResult = ((bool Success, string Message))typeof(MainWindow)
+                .GetMethod("RecordManualSwipe", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(window, [sessionEvent])!;
+            if (!sessionResult.Success || !sessionResult.Message.Contains("session only") ||
+                historyStore.Load().ManualSwipeResults.Count != 0)
+                throw new InvalidOperationException("Manual tests must remain session-only while history saving is disabled.");
+            clearHistory.Invoke(window, null);
             saveHistory.IsChecked = true;
             if (historyStore.Load().SaveHistory != true)
                 throw new InvalidOperationException("Enabling history saving must persist the preference.");
@@ -659,6 +680,20 @@ internal static class Program
             PumpDispatcher(TimeSpan.FromMilliseconds(200));
             if (events.Count != 1)
                 throw new InvalidOperationException("Could not receive an event for history persistence.");
+            window.ReaderRows.Add(knownReader);
+            var recoveryPanel = (Expander)window.FindName("NetworkRecoveryPanel");
+            recoveryPanel.IsExpanded = true;
+            var recoveryGrid = (DataGrid)window.FindName("NetworkRecoveryGrid");
+            if (recoveryGrid.Items.OfType<MainWindow.ReaderRecoveryRow>().Single(row => row.Mac == knownReader.UnifiMac)
+                    .Recovery != "Recovery unverified")
+                throw new InvalidOperationException("A missing reconnect must remain unverified in the reader list.");
+            var recordSwipe = typeof(MainWindow).GetMethod("RecordManualSwipe", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var recordResult = ((bool Success, string Message))recordSwipe.Invoke(window, [events.Single()])!;
+            if (!recordResult.Success || !recoveryGrid.Items.OfType<MainWindow.ReaderRecoveryRow>()
+                    .Single(row => row.Mac == knownReader.UnifiMac).Recovery.StartsWith("Operational"))
+                throw new InvalidOperationException("A manual swipe should update the selected reader's recovery status.");
+            window.ReaderRows.Remove(knownReader);
+            recoveryPanel.IsExpanded = false;
             stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             PumpDispatcher(TimeSpan.FromMilliseconds(150));
             start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -678,8 +713,9 @@ internal static class Program
             PumpDispatcher(TimeSpan.FromMilliseconds(500));
             var savedHistory = historyStore.Load();
             if (savedHistory.Events is not [var persisted] || persisted.RawCef != message ||
-                savedHistory.ApEvents is not [var persistedAp] || persistedAp.RawLine != "test AP log")
-                throw new InvalidOperationException("CEF and AP events must be saved with their full original text.");
+                savedHistory.ApEvents is not [var persistedAp] || persistedAp.RawLine != "test AP log" ||
+                savedHistory.ManualSwipeResults.Count != 1 || savedHistory.ManualSwipeResults[0].EventRawCef != message)
+                throw new InvalidOperationException("CEF and AP events and manual swipe results must be saved.");
 
             var csvPath = Path.Combine(Path.GetTempPath(), $"EmbedDashboard-export-{Guid.NewGuid():N}.csv");
             try
@@ -718,7 +754,10 @@ internal static class Program
                 restored.Show();
                 PumpDispatcher(TimeSpan.FromMilliseconds(150));
                 if (((CheckBox)restored.FindName("NetworkSaveHistory")).IsChecked == true ||
-                    ((DataGrid)restored.FindName("NetworkTimelineGrid")).Items.Count != 1)
+                    ((DataGrid)restored.FindName("NetworkTimelineGrid")).Items.Count != 1 ||
+                    ((List<UnifiManualSwipeResult>)typeof(MainWindow)
+                        .GetField("_networkManualSwipeResults", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .GetValue(restored)!).Count != 1)
                     throw new InvalidOperationException("Previously saved events must load even when saving is off.");
                 ((CheckBox)restored.FindName("NetworkSaveHistory")).IsChecked = true;
                 var concurrent = new MainWindow(new ServiceMonitoringSettingsStore(), settingsStore, historyStore);
@@ -772,6 +811,7 @@ internal static class Program
                 var clearedEvents = (System.Collections.ObjectModel.ObservableCollection<UnifiLogEvent>)typeof(MainWindow)
                     .GetField("_networkEvents", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cleared)!;
                 if (clearedEvents.Count != 0 || historyStore.Load().Events.Count != 0 ||
+                    historyStore.Load().ManualSwipeResults.Count != 0 ||
                     historyStore.Load().ApEvents.Count != 0 ||
                     !((Button)cleared.FindName("NetworkStopButton")).IsEnabled)
                     throw new InvalidOperationException("Clear must remove all saved and retained events even when filtered.");
@@ -1668,6 +1708,85 @@ internal static class Program
             AssertDetails(grid, second);
         }
         finally { host.Close(); ThemeManager.Apply(Application.Current, initialTheme); }
+    }
+
+    private static void CheckApSshLogin()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"embed-ap-login-{Guid.NewGuid():N}.dat");
+        var store = new UnifiApSshLoginStore(path);
+        const string username = "example-ssh-user";
+        const string password = "example-password-not-plaintext";
+        var ap = new AccessPointRow("198.18.6.10", "Example AP", "");
+        try
+        {
+            if (store.Load() is not null)
+                throw new InvalidOperationException("A missing SSH login should not load.");
+            var oldApiKey = Convert.ToBase64String(ProtectedData.Protect(
+                Encoding.UTF8.GetBytes("example-api-key"),
+                Encoding.UTF8.GetBytes("EMBED Services Dashboard UniFi API key"), DataProtectionScope.CurrentUser));
+            if (ReaderNetworkSettingsStore.DecryptApiKey(oldApiKey) != "example-api-key")
+                throw new InvalidOperationException("Existing protected UniFi API keys must remain readable.");
+
+            var dialog = new UnifiApCollectionWindow([ap], store);
+            ((ListBox)dialog.FindName("AccessPointsList")).SelectedIndex = 0;
+            ((TextBox)dialog.FindName("UsernameInput")).Text = username;
+            ((PasswordBox)dialog.FindName("SecretInput")).Password = password;
+            ((CheckBox)dialog.FindName("RememberLoginInput")).IsChecked = true;
+            StartApDialog(dialog);
+            var encrypted = File.ReadAllText(path);
+            if (encrypted.Contains(username) || encrypted.Contains(password) ||
+                store.Load() != new UnifiApSshLogin(username, password, false, ""))
+                throw new InvalidOperationException("SSH login must be encrypted and reload for the current Windows user.");
+
+            var reopened = new UnifiApCollectionWindow([ap], store);
+            if (((TextBox)reopened.FindName("UsernameInput")).Text != username ||
+                ((PasswordBox)reopened.FindName("SecretInput")).Password != password ||
+                ((CheckBox)reopened.FindName("RememberLoginInput")).IsChecked != true)
+                throw new InvalidOperationException("The saved SSH login must populate the collection dialog.");
+            ((ListBox)reopened.FindName("AccessPointsList")).SelectedIndex = 0;
+            ((CheckBox)reopened.FindName("RememberLoginInput")).IsChecked = false;
+            StartApDialog(reopened);
+            if (store.Load() is not null)
+                throw new InvalidOperationException("Clearing the remember option must remove the saved login on start.");
+
+            var keyLogin = new UnifiApSshLogin(username, "", true, @"C:\example\id_ed25519");
+            store.Save(keyLogin);
+            if (store.Load() != keyLogin || File.ReadAllText(path).Contains(keyLogin.KeyPath))
+                throw new InvalidOperationException("A private-key login and its empty passphrase must be saved securely.");
+            var removeDialog = new UnifiApCollectionWindow([ap], store);
+            ((Button)removeDialog.FindName("RemoveSavedLoginButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (store.Load() is not null || ((PasswordBox)removeDialog.FindName("SecretInput")).Password.Length != 0 ||
+                ((CheckBox)removeDialog.FindName("RememberLoginInput")).IsChecked != false)
+                throw new InvalidOperationException("Removing a saved login must clear the stored and displayed credentials.");
+            removeDialog.Close();
+
+            File.WriteAllText(path, "invalid encrypted data!");
+            var invalidDialog = new UnifiApCollectionWindow([ap], store);
+            if (!((TextBlock)invalidDialog.FindName("StatusText")).Text.Contains("Could not load saved SSH login"))
+                throw new InvalidOperationException("Unreadable saved SSH credentials must be reported.");
+            ((Button)invalidDialog.FindName("RemoveSavedLoginButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            invalidDialog.Close();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void StartApDialog(UnifiApCollectionWindow dialog)
+    {
+        string? failure = null;
+        dialog.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            ((Button)dialog.FindName("StartCollectionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (dialog.IsVisible)
+            {
+                failure = ((TextBlock)dialog.FindName("StatusText")).Text;
+                dialog.Close();
+            }
+        }));
+        if (dialog.ShowDialog() != true)
+            throw new InvalidOperationException($"Could not start AP collection dialog: {failure}");
     }
 
     private static void AssertSelectionColors(DataGridCell cell)

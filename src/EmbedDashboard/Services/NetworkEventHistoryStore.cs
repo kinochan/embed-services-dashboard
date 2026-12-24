@@ -10,6 +10,7 @@ internal sealed class NetworkEventHistory
     public bool SaveHistory { get; set; }
     public List<UnifiLogEvent> Events { get; set; } = [];
     public List<UnifiApLogEvent> ApEvents { get; set; } = [];
+    public List<UnifiManualSwipeResult> ManualSwipeResults { get; set; } = [];
     public Guid Version { get; set; }
 }
 
@@ -51,6 +52,10 @@ internal sealed class NetworkEventHistoryStore
                     item.EventAt == default || item.CollectedAt == default || item.AccessPointIp is null ||
                     item.AccessPointName is null || item.ClientMac is null || item.Source is null || item.RawLine is null))
                 throw new InvalidDataException("Saved network event history contains an invalid AP event.");
+            if (history.ManualSwipeResults is null || history.ManualSwipeResults.Any(item => item is null ||
+                    UnifiEventParser.NormalizeMac(item.ClientMac ?? "").Length == 0 || item.EventAt == default ||
+                    string.IsNullOrEmpty(item.EventRawCef) || item.TestedAt < item.EventAt))
+                throw new InvalidDataException("Saved network event history contains an invalid manual swipe result.");
             for (var index = 0; index < history.Events.Count; index++)
             {
                 var item = history.Events[index];
@@ -74,7 +79,8 @@ internal sealed class NetworkEventHistoryStore
     }
 
     public Guid Save(bool enabled, IReadOnlyCollection<UnifiLogEvent> events,
-        IReadOnlyCollection<UnifiApLogEvent>? apEvents = null)
+        IReadOnlyCollection<UnifiApLogEvent>? apEvents = null,
+        IReadOnlyCollection<UnifiManualSwipeResult>? manualSwipeResults = null)
     {
         var directory = Path.GetDirectoryName(_path)
             ?? throw new InvalidOperationException("Could not resolve the network event history directory.");
@@ -86,7 +92,8 @@ internal sealed class NetworkEventHistoryStore
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 JsonSerializer.Serialize(stream, new NetworkEventHistory
                 {
-                    SaveHistory = enabled, Events = events.ToList(), ApEvents = apEvents?.ToList() ?? [], Version = version
+                    SaveHistory = enabled, Events = events.ToList(), ApEvents = apEvents?.ToList() ?? [],
+                    ManualSwipeResults = manualSwipeResults?.ToList() ?? [], Version = version
                 });
             File.Move(temporaryPath, _path, overwrite: true);
             return version;

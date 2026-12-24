@@ -28,17 +28,23 @@ public static class UnifiDiagnosticTimeline
     }
 
     public static string Format(UnifiLogEvent selected, IEnumerable<UnifiLogEvent> cefEvents,
-        IEnumerable<UnifiApLogEvent> apEvents, string accessPointIp)
+        IEnumerable<UnifiApLogEvent> apEvents, string accessPointIp, bool showEventMessages = false,
+        IReadOnlyCollection<UnifiManualSwipeResult>? manualSwipeResults = null)
     {
         var mac = UnifiEventParser.NormalizeMac(selected.ClientMac);
         if (mac.Length == 0)
             return "Diagnostic summary unavailable: the selected event has no valid client MAC.";
 
+        var allApEvents = apEvents.ToArray();
         var start = selected.EffectiveAt.AddMinutes(-2);
         var end = selected.EffectiveAt.AddMinutes(2);
         var clientEvents = cefEvents.Where(item =>
             UnifiEventParser.NormalizeMac(item.ClientMac) == mac).ToArray();
         var isDisconnect = IsDisconnect(selected);
+        var recovery = isDisconnect
+            ? UnifiRecoveryAssessment.Evaluate(selected, clientEvents, allApEvents,
+                manualSwipeResults ?? [], DateTimeOffset.Now)
+            : null;
         var next = isDisconnect
             ? clientEvents.Where(item => item.EffectiveAt > selected.EffectiveAt &&
                     item.EffectiveAt <= selected.EffectiveAt.AddMinutes(10) &&
@@ -48,15 +54,26 @@ public static class UnifiDiagnosticTimeline
         var reconnect = next is not null && IsConnect(next) ? next : null;
         if (reconnect is not null && reconnect.EffectiveAt > end)
             end = reconnect.EffectiveAt;
+        if (recovery?.LatestApEvidenceAt is { } evidenceAt && evidenceAt > end)
+            end = evidenceAt;
 
-        var matchingApEvents = apEvents.Where(item => accessPointIp.Length > 0 &&
-                item.AccessPointIp.Equals(accessPointIp, StringComparison.OrdinalIgnoreCase) &&
-                item.EventAt >= start && item.EventAt <= end &&
-                (UnifiEventParser.NormalizeMac(item.ClientMac) == mac || item.ClientMac.Length == 0))
+        var matchingApEvents = allApEvents.Where(item => item.EventAt >= start && item.EventAt <= end &&
+                ((accessPointIp.Length > 0 && item.AccessPointIp.Equals(accessPointIp, StringComparison.OrdinalIgnoreCase) &&
+                  (item.ClientMac.Length == 0 || UnifiEventParser.NormalizeMac(item.ClientMac) == mac)) ||
+                 (item.EventAt > selected.EffectiveAt && UnifiEventParser.NormalizeMac(item.ClientMac) == mac &&
+                  PingMonitorService.IsCanonicalIpv4(item.AccessPointIp))))
             .OrderBy(item => item.EventAt).ToArray();
         var clientApEvents = matchingApEvents.Where(item =>
             UnifiEventParser.NormalizeMac(item.ClientMac) == mac).ToArray();
         var lines = new List<string> { "Diagnostic summary:" };
+        if (recovery is not null)
+        {
+            lines.Add($"Connection recovery: {recovery.Recovery}.");
+            lines.Add($"Wi-Fi association: {recovery.Association}.");
+            lines.Add($"WPA authentication: {recovery.Authentication}.");
+            lines.Add($"EMBED communication: {recovery.EmbedCommunication}.");
+            lines.Add("Current AP/client state: unverified.");
+        }
 
         lines.Add(string.IsNullOrWhiteSpace(selected.Reason)
             ? "Disconnect reason: not reported in the selected CEF event."
@@ -70,7 +87,7 @@ public static class UnifiDiagnosticTimeline
             var reason = Regex.Match(apEvent.RawLine, @"\breason(?:_code)?\s*(?:=|:|\s)\s*(\d+)\b",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (reason.Success)
-                reasons.Add($"{ExplainReason(reason.Groups[1].Value, "AP log")} " +
+                reasons.Add($"{ExplainReason(reason.Groups[1].Value, "AP log")} (AP {apEvent.AccessPointIp}) " +
                             $"at {apEvent.EventAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}");
         }
         foreach (var reason in reasons.Distinct().Take(10))
@@ -78,9 +95,7 @@ public static class UnifiDiagnosticTimeline
         if (reasons.Distinct().Count() > 10)
             lines.Add("Additional nearby client AP reasons may appear in the timeline.");
 
-        var signal = selected.Signal.Trim();
-        if (int.TryParse(signal, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-            signal += " dBm";
+        var signal = FormatSignal(selected.Signal);
         lines.Add($"Signal: {(signal.Length == 0 ? "not reported in the selected CEF event" : signal + " (reported by CEF)")}.");
 
         if (isDisconnect)
@@ -93,59 +108,86 @@ public static class UnifiDiagnosticTimeline
             else if (next is not null)
                 lines.Add("Reconnection: unavailable; another disconnect was recorded before a connection within the next 10 minutes.");
             else
-                lines.Add("Reconnection: no matching CEF connection was observed within the next 10 minutes.");
+                lines.Add("CEF reconnect: not observed within 10 minutes; this does not establish that the reader remained offline.");
 
             var history = clientEvents.Where(item => IsDisconnect(item) &&
                 item.EffectiveAt >= selected.EffectiveAt.AddHours(-24) && item.EffectiveAt <= selected.EffectiveAt).ToArray();
             var recent = history.Count(item => item.EffectiveAt >= selected.EffectiveAt.AddMinutes(-5));
             lines.Add($"History: {history.Length} CEF disconnect event(s) for this MAC in the 24 hours ending at this event; " +
-                      $"{recent} in the preceding 5 minutes. The dashboard warning also requires a unique loaded-reader match and more than 3 in 5 minutes. " +
-                      "Counts include this event when retained; missing or duplicate events can affect them.");
+                      $"{recent} in the preceding 5 minutes. Events may be missing or duplicated.");
         }
 
         var authentication = clientApEvents.Select(item => (Event: item, Match: Regex.Match(item.RawLine,
                 @"\bWPA\b.*?\b(?:(pairwise key|4-way|four-way)\s+)?handshake\s+(completed|succeeded|failed)\b",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)))
             .Where(item => item.Match.Success).ToArray();
-        if (authentication.Length == 0)
-            lines.Add("Authentication: no explicit WPA handshake result found in matching client AP logs.");
-        else
+        var otherAuthentication = authentication.Where(item =>
+            !((item.Match.Groups[1].Value.Equals("pairwise key", StringComparison.OrdinalIgnoreCase) ||
+               item.Match.Groups[1].Value.Equals("4-way", StringComparison.OrdinalIgnoreCase) ||
+               item.Match.Groups[1].Value.Equals("four-way", StringComparison.OrdinalIgnoreCase)) &&
+              (item.Match.Groups[2].Value.Equals("completed", StringComparison.OrdinalIgnoreCase) ||
+               item.Match.Groups[2].Value.Equals("succeeded", StringComparison.OrdinalIgnoreCase)))).ToArray();
+        if (otherAuthentication.Length > 0)
         {
-            foreach (var item in authentication.Take(10))
+            foreach (var item in otherAuthentication.Take(10))
             {
                 var kind = item.Match.Groups[1].Success ? item.Match.Groups[1].Value + " " : "";
-                lines.Add($"Authentication: WPA {kind}handshake {item.Match.Groups[2].Value} " +
+                lines.Add($"Other WPA evidence: WPA {kind}handshake {item.Match.Groups[2].Value} " +
                           $"(AP log, {item.Event.EventAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}).");
             }
-            if (authentication.Length > 10)
-                lines.Add($"Authentication: {authentication.Length - 10} additional results are in the timeline.");
+            if (otherAuthentication.Length > 10)
+                lines.Add($"Other WPA evidence: {otherAuthentication.Length - 10} additional results are in the timeline.");
         }
         lines.Add("Assessment: the logs do not establish the initiator or a confirmed root cause.");
 
         lines.Add("");
         lines.Add(end > selected.EffectiveAt.AddMinutes(2)
-            ? "Timeline (2 minutes before the event through the later connection; chronological):"
-            : "Timeline (2 minutes before and after the event; chronological):");
+            ? "Timeline (2 minutes before the event through later connection or AP evidence):"
+            : "Timeline (2 minutes before and after the event):");
         if (accessPointIp.Length == 0)
-            lines.Add("AP logs unavailable for correlation: the event's AP could not be matched uniquely. Check the reported AP and loaded access-point list.");
+            lines.Add("Selected AP could not be matched uniquely; client-matched AP entries remain unverified.");
         else if (matchingApEvents.Length == 0)
-            lines.Add("No retained AP log entries were found for the matched AP in this timeline. AP collection may be stopped, incomplete, or unavailable.");
+            lines.Add("AP logs: none retained for this client or AP in the time window.");
         else
-            lines.Add("AP identity is an unverified IP/name match. AP timestamps use the configured timezone and may have an inferred year. AP-wide entries are context, not proof of client cause.");
+            lines.Add("AP match is unverified; AP times use the configured timezone and may have an inferred year. AP-wide entries are context.");
 
         var timeline = clientEvents.Where(item => item.EffectiveAt >= start && item.EffectiveAt <= end)
             .Select(item => (Time: item.EffectiveAt,
-                Text: $"CEF ({item.TimeSource}): {item.Name}; AP: {(item.AccessPoint.Length > 0 ? item.AccessPoint : "not reported")}; " +
-                      $"reason: {(item.Reason.Length > 0 ? item.Reason : "not reported")}; {item.Message}"))
+                Text: FormatTimelineEvent(item, showEventMessages)))
             .Concat(matchingApEvents.Select(item => (Time: item.EventAt,
-                Text: $"AP {item.Source} ({(item.ClientMac.Length == 0 ? "AP-wide context" : "client")}): {item.RawLine}")))
+                Text: $"AP {item.AccessPointIp} {item.Source} ({(item.ClientMac.Length == 0 ? "AP-wide context" : "client")}): {item.RawLine}")))
             .OrderBy(item => item.Time).ToArray();
         foreach (var item in timeline.Take(500))
             lines.Add($"{item.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}  {item.Text}");
         if (timeline.Length > 500)
             lines.Add($"Timeline truncated: {timeline.Length - 500} additional entries.");
-        lines.Add("These are observed log entries, not a confirmed root cause. Collection can be incomplete.");
+        lines.Add("Observed events only; not a confirmed root cause. Logs may be incomplete.");
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string FormatTimelineEvent(UnifiLogEvent item, bool showEventMessages)
+    {
+        var name = IsDisconnect(item) ? "Disconnected" : IsConnect(item) ? "Connected" : item.Name;
+        var parts = new List<string> { $"CEF ({item.TimeSource}) {name}" };
+        if (!string.IsNullOrWhiteSpace(item.AccessPoint))
+            parts.Add($"AP: {item.AccessPoint}");
+        var signal = FormatSignal(item.Signal);
+        if (signal.Length > 0)
+            parts.Add($"Signal: {signal}");
+        if (!string.IsNullOrWhiteSpace(item.Reason))
+            parts.Add($"Reason: {item.DisplayReason}");
+        if ((showEventMessages || (!IsDisconnect(item) && !IsConnect(item))) &&
+            !string.IsNullOrWhiteSpace(item.Message))
+            parts.Add($"Details: {item.Message}");
+        return string.Join(" | ", parts);
+    }
+
+    private static string FormatSignal(string value)
+    {
+        var signal = value.Trim();
+        return int.TryParse(signal, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
+            ? signal + " dBm"
+            : signal;
     }
 
     private static bool IsDisconnect(UnifiLogEvent item) =>

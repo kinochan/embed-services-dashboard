@@ -51,7 +51,10 @@ public partial class MainWindow
     private UnifiLogEvent[] _networkSavedEvents = [];
     private readonly List<UnifiApLogEvent> _networkApEvents = [];
     private UnifiApLogEvent[] _networkSavedApEvents = [];
-    private Task<(UnifiLogEvent[] Events, UnifiApLogEvent[] ApEvents, Guid Version)>? _networkHistoryWrite;
+    private readonly List<UnifiManualSwipeResult> _networkManualSwipeResults = [];
+    private UnifiManualSwipeResult[] _networkSavedManualSwipeResults = [];
+    private Task<(UnifiLogEvent[] Events, UnifiApLogEvent[] ApEvents,
+        UnifiManualSwipeResult[] ManualSwipeResults, Guid Version)>? _networkHistoryWrite;
     private FileStream? _networkHistoryLease;
     private Guid _networkHistoryVersion;
 
@@ -137,11 +140,16 @@ public partial class MainWindow
                 .OrderByDescending(item => item.EffectiveAt).Take(NetworkEventLimit).ToArray();
             var apRetained = history.ApEvents.Where(item => item.EventAt >= cutoff)
                 .OrderByDescending(item => item.EventAt).Take(NetworkEventLimit).ToArray();
-            if (retained.Length != history.Events.Count || apRetained.Length != history.ApEvents.Count)
-                _networkHistoryVersion = _networkEventHistoryStore.Save(history.SaveHistory, retained, apRetained);
+            var manualRetained = history.ManualSwipeResults.Where(item => item.EventAt >= cutoff)
+                .OrderByDescending(item => item.TestedAt).Take(NetworkEventLimit).ToArray();
+            if (retained.Length != history.Events.Count || apRetained.Length != history.ApEvents.Count ||
+                manualRetained.Length != history.ManualSwipeResults.Count)
+                _networkHistoryVersion = _networkEventHistoryStore.Save(history.SaveHistory, retained, apRetained, manualRetained);
             _networkSavedEvents = retained;
             _networkSavedApEvents = apRetained;
+            _networkSavedManualSwipeResults = manualRetained;
             _networkApEvents.AddRange(apRetained);
+            _networkManualSwipeResults.AddRange(manualRetained);
             foreach (var item in retained)
                 _networkEvents.Add(item);
             _networkHistoryEnabled = history.SaveHistory;
@@ -206,6 +214,7 @@ public partial class MainWindow
             var result = task.GetAwaiter().GetResult();
             _networkSavedEvents = result.Events;
             _networkSavedApEvents = result.ApEvents;
+            _networkSavedManualSwipeResults = result.ManualSwipeResults;
             _networkHistoryVersion = result.Version;
             if (_networkHistoryRevision == _networkPendingRevision)
                 _networkHistoryDirty = false;
@@ -242,12 +251,13 @@ public partial class MainWindow
         }
         var snapshot = _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents;
         var apSnapshot = _networkHistoryEnabled ? _networkApEvents.ToArray() : _networkSavedApEvents;
+        var manualSnapshot = _networkHistoryEnabled ? _networkManualSwipeResults.ToArray() : _networkSavedManualSwipeResults;
         var enabled = _networkHistoryEnabled;
         _networkPendingRevision = _networkHistoryRevision;
         var task = Task.Run(() =>
         {
-            var version = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot);
-            return (snapshot, apSnapshot, version);
+            var version = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot, manualSnapshot);
+            return (snapshot, apSnapshot, manualSnapshot, version);
         });
         _networkHistoryWrite = task;
         try
@@ -276,9 +286,11 @@ public partial class MainWindow
             UpdateNetworkDiagnostics();
             var snapshot = _networkEvents.ToArray();
             var apSnapshot = _networkApEvents.ToArray();
-            _networkHistoryVersion = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot);
+            var manualSnapshot = _networkManualSwipeResults.ToArray();
+            _networkHistoryVersion = _networkEventHistoryStore.Save(enabled, snapshot, apSnapshot, manualSnapshot);
             _networkSavedEvents = snapshot;
             _networkSavedApEvents = apSnapshot;
+            _networkSavedManualSwipeResults = manualSnapshot;
             _networkHistoryEnabled = enabled;
             _networkHistoryDirty = false;
             _networkHistoryRevision++;
@@ -309,7 +321,8 @@ public partial class MainWindow
             AcquireNetworkHistoryLease(checkVersion: true);
             _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled,
                 _networkHistoryEnabled ? _networkEvents.ToArray() : _networkSavedEvents,
-                _networkHistoryEnabled ? _networkApEvents.ToArray() : _networkSavedApEvents);
+                _networkHistoryEnabled ? _networkApEvents.ToArray() : _networkSavedApEvents,
+                _networkHistoryEnabled ? _networkManualSwipeResults.ToArray() : _networkSavedManualSwipeResults);
             _networkHistoryDirty = false;
             if (!_networkHistoryEnabled)
                 ReleaseNetworkHistoryLease();
@@ -353,7 +366,7 @@ public partial class MainWindow
     private void NetworkClear_Click(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show(this,
-                "Clear all retained and saved UniFi CEF events and AP logs, including events hidden by filters? Collection will continue.",
+                "Clear all retained and saved UniFi events, AP logs, and manual swipe results, including events hidden by filters? Collection will continue.",
                 "Clear UniFi events", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             ClearNetworkHistory();
     }
@@ -367,9 +380,11 @@ public partial class MainWindow
             _networkHistoryVersion = _networkEventHistoryStore.Save(_networkHistoryEnabled, []);
             _networkEvents.Clear();
             _networkApEvents.Clear();
+            _networkManualSwipeResults.Clear();
             _apLogClearBefore = DateTimeOffset.Now;
             _networkSavedEvents = [];
             _networkSavedApEvents = [];
+            _networkSavedManualSwipeResults = [];
             _networkHistoryAvailable = true;
             NetworkSaveHistory.IsEnabled = true;
             _networkHistoryDirty = false;
@@ -380,7 +395,7 @@ public partial class MainWindow
             NetworkHistoryStatus.Text = _networkHistoryEnabled
                 ? "Event history saving is on."
                 : "Event history saving is off.";
-            NetworkEventActionStatus.Text = "All retained and saved UniFi events and AP logs were cleared.";
+            NetworkEventActionStatus.Text = "All retained and saved UniFi events, AP logs, and manual swipe results were cleared.";
             UpdateNetworkDiagnostics();
             if (!_networkHistoryEnabled)
                 ReleaseNetworkHistoryLease();
@@ -432,9 +447,36 @@ public partial class MainWindow
         {
             var apIp = UnifiDiagnosticTimeline.ResolveAccessPointIp(logEvent,
                 AccessPointRows.SelectMany(ap => new[] { (ap.Ip, ap.Name), (ap.Ip, ap.Unifi?.Name ?? "") }));
-            new NetworkEventDetailsWindow(logEvent, _networkEvents.ToArray(), _networkApEvents.ToArray(), apIp)
+            new NetworkEventDetailsWindow(logEvent, _networkEvents, _networkApEvents, apIp,
+                _networkManualSwipeResults, RecordManualSwipe)
                 { Owner = this }.Show();
         }
+    }
+
+    private (bool Success, string Message) RecordManualSwipe(UnifiLogEvent logEvent)
+    {
+        var now = DateTimeOffset.Now;
+        if (!_networkEvents.Contains(logEvent) || logEvent.EffectiveAt < now.AddHours(-24))
+            return (false, "This event is no longer retained; the swipe was not recorded.");
+        if (!UnifiRecoveryAssessment.CanRecordSwipe(logEvent, now))
+            return (false, "A retained disconnect with a valid MAC, CEF record, and nonfuture time is required.");
+        var intervening = UnifiRecoveryAssessment.HasInterveningDisconnect(logEvent, _networkEvents, _networkApEvents, now);
+        var mac = UnifiEventParser.NormalizeMac(logEvent.ClientMac);
+        _networkManualSwipeResults.RemoveAll(item => item.ClientMac == mac &&
+            item.EventAt == logEvent.EffectiveAt && item.EventRawCef == logEvent.RawCef);
+        _networkManualSwipeResults.Add(new UnifiManualSwipeResult(mac, logEvent.EffectiveAt, logEvent.RawCef, now));
+        _networkManualSwipeResults.Sort((left, right) => right.TestedAt.CompareTo(left.TestedAt));
+        if (_networkManualSwipeResults.Count > NetworkEventLimit)
+            _networkManualSwipeResults.RemoveRange(NetworkEventLimit, _networkManualSwipeResults.Count - NetworkEventLimit);
+        if (_networkHistoryEnabled)
+            MarkNetworkHistoryDirty();
+        UpdateNetworkDiagnostics();
+        var status = _networkHistoryEnabled
+            ? "Manual swipe recorded; it will be saved with event history."
+            : "Manual swipe recorded for this session only; event-history saving is off.";
+        return (true, intervening
+            ? status + " Another disconnect occurred before the test, so recovery from this event is unverified."
+            : status);
     }
 
     private void NetworkEventWindow_Changed(object sender, SelectionChangedEventArgs e)
@@ -764,10 +806,10 @@ public partial class MainWindow
         NetworkDisconnectWarnings.ItemsSource = warnings;
         NetworkDisconnectWarnings.Visibility = warnings.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         NetworkDisconnectStatus.Text = readers.Length == 0
-            ? "Repeated reader disconnects: load Readers to analyze collected events."
+            ? "Disconnects: load Readers to analyze events."
             : warnings.Length == 0
-                ? "Repeated reader disconnects: no reader has more than 3 observed disconnect events in the last 5 minutes."
-                : "Repeated reader disconnects: more than 3 observed events in the last 5 minutes:";
+                ? "Disconnects: no reader above 3 in 5 minutes."
+                : "Repeated disconnects: more than 3 in 5 minutes:";
     }
 
     private void UpdateReaderRoamingWarnings(DateTimeOffset now, ReaderRow[] readers)
@@ -788,10 +830,10 @@ public partial class MainWindow
         NetworkRoamingWarnings.ItemsSource = warnings;
         NetworkRoamingWarnings.Visibility = warnings.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         NetworkRoamingStatus.Text = readers.Length == 0
-            ? "Reader roaming: load Readers to analyze collected events."
+            ? "Roaming: load Readers to analyze events."
             : warnings.Length == 0
-                ? "Reader roaming: no reader has more than 3 roaming-related events in the last 5 minutes."
-                : "Reader roaming: more than 3 roaming-related events in the last 5 minutes:";
+                ? "Roaming: no reader above 3 in 5 minutes."
+                : "Repeated roaming: more than 3 in 5 minutes:";
     }
 
     private void UpdateApHealthEvents(DateTimeOffset now, int hours)
@@ -829,10 +871,53 @@ public partial class MainWindow
         NetworkApHealthEvents.ItemsSource = recent;
         NetworkApHealthEvents.Visibility = recent.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         NetworkApHealthStatus.Text = AccessPointRows.Count == 0
-            ? "AP health events: add or load access points to analyze collected events."
+            ? "AP events: add or load access points."
             : matched.Count == 0
-                ? $"AP health events: no matching events in the last {hours} hours; this does not establish current AP health."
-                : $"AP health events: showing {recent.Length} of {matched.Count} matching events in the last {hours} hours (newest first; not current state):";
+                ? $"AP events: none in the last {hours} hours."
+                : $"AP events: showing {recent.Length} of {matched.Count} in {hours} hours:";
+    }
+
+    public sealed record ReaderRecoveryRow(string Reader, string Mac, string Recovery,
+        string Association, string Authentication, string EmbedCommunication);
+
+    private void NetworkRecoveryPanel_Expanded(object sender, RoutedEventArgs e) => UpdateNetworkDiagnostics();
+
+    private void UpdateReaderRecovery(DateTimeOffset now, ReaderRow[] readers)
+    {
+        var macCounts = readers.Select(reader => UnifiEventParser.NormalizeMac(reader.UnifiMac))
+            .Where(mac => mac.Length > 0).GroupBy(mac => mac)
+            .ToDictionary(group => group.Key, group => group.Count());
+        var cefByMac = _networkEvents.ToLookup(item => UnifiEventParser.NormalizeMac(item.ClientMac));
+        var apByMac = _networkApEvents.ToLookup(item => UnifiEventParser.NormalizeMac(item.ClientMac));
+        var manualByMac = _networkManualSwipeResults.ToLookup(item => item.ClientMac);
+        var rows = new List<ReaderRecoveryRow>();
+        foreach (var reader in readers)
+        {
+            var mac = UnifiEventParser.NormalizeMac(reader.UnifiMac);
+            var name = string.IsNullOrWhiteSpace(reader.Description) ? reader.ReaderId : reader.Description;
+            if (mac.Length == 0 || macCounts[mac] != 1)
+            {
+                rows.Add(new(name, mac, "Recovery unverified", "Reader MAC missing or ambiguous",
+                    "Not available", "Not available"));
+                continue;
+            }
+            var clientEvents = cefByMac[mac].ToArray();
+            var selected = clientEvents.Where(item => IsReaderDisconnect(item) && item.EffectiveAt <= now)
+                .MaxBy(item => item.EffectiveAt);
+            if (selected is null)
+            {
+                rows.Add(new(name, mac, "Recovery unverified", "No retained disconnect event",
+                    "Not available", "No manual swipe recorded"));
+                continue;
+            }
+            var recovery = UnifiRecoveryAssessment.Evaluate(selected, clientEvents, apByMac[mac], manualByMac[mac], now);
+            rows.Add(new(name, mac, recovery.Recovery, recovery.Association,
+                recovery.Authentication, recovery.EmbedCommunication));
+        }
+        NetworkRecoveryGrid.ItemsSource = rows;
+        NetworkRecoveryStatus.Text = readers.Length == 0
+            ? "Load Readers to see recovery information."
+            : "Latest retained disconnect per reader; MAC matches are unverified. These are not live connection checks.";
     }
 
     private void UpdateNetworkDiagnostics()
@@ -865,10 +950,19 @@ public partial class MainWindow
             _networkSavedApEvents = _networkSavedApEvents.Where(item => item.EventAt >= retentionCutoff).ToArray();
             MarkNetworkHistoryDirty();
         }
+        if (_networkManualSwipeResults.RemoveAll(item => item.EventAt < retentionCutoff) > 0 && _networkHistoryEnabled)
+            MarkNetworkHistoryDirty();
+        if (!_networkHistoryEnabled && _networkSavedManualSwipeResults.Any(item => item.EventAt < retentionCutoff))
+        {
+            _networkSavedManualSwipeResults = _networkSavedManualSwipeResults.Where(item => item.EventAt >= retentionCutoff).ToArray();
+            MarkNetworkHistoryDirty();
+        }
         var readers = ReaderRows.Where(row => !string.IsNullOrWhiteSpace(row.ReaderId)).ToArray();
         UpdateReaderDisconnectWarnings(now, readers);
         UpdateReaderRoamingWarnings(now, readers);
         UpdateApHealthEvents(now, hours);
+        if (NetworkRecoveryPanel.IsExpanded)
+            UpdateReaderRecovery(now, readers);
         if (NetworkListedDevicesOnly.IsChecked == true)
         {
             _networkReaderMacs = readers.Select(row => UnifiEventParser.NormalizeMac(row.UnifiMac))
@@ -888,8 +982,7 @@ public partial class MainWindow
                 .Where(group => group.Select(item => item.Ip).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
                 .Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             NetworkDeviceFilterStatus.Text =
-                $"Listed-device filter: {readers.Length} reader rows and {AccessPointRows.Count} access points loaded. " +
-                "Unmatched or unidentified events are hidden. IP, AP-name and IP-derived MAC matches are unverified and can be stale.";
+                $"Listed-device filter: {readers.Length} readers, {AccessPointRows.Count} APs. Unmatched events are hidden.";
             if (readers.Length == 0)
                 NetworkDeviceFilterStatus.Text += " Load Readers to include reader events.";
             if (AccessPointRows.Count == 0)

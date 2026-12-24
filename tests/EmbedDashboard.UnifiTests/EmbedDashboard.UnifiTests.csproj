@@ -11,6 +11,7 @@
     <Compile Include="../../src/EmbedDashboard/Services/UnifiEventParser.cs" Link="UnifiEventParser.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/UnifiApLogParser.cs" Link="UnifiApLogParser.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/UnifiDiagnosticTimeline.cs" Link="UnifiDiagnosticTimeline.cs" />
+    <Compile Include="../../src/EmbedDashboard/Services/UnifiRecoveryAssessment.cs" Link="UnifiRecoveryAssessment.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/UnifiEventDetailsFormatter.cs" Link="UnifiEventDetailsFormatter.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/NetworkEventHistoryStore.cs" Link="NetworkEventHistoryStore.cs" />
     <Compile Include="../../src/EmbedDashboard/Services/HistoryStore.cs" Link="HistoryStore.cs" />

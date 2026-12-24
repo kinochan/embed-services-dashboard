@@ -1,6 +1,4 @@
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using EmbedDashboard.Models;
 
@@ -41,38 +39,9 @@ public sealed class ReaderNetworkSettingsStore
         }));
     }
 
-    public static string EncryptApiKey(string apiKey)
-    {
-        var clearBytes = Encoding.UTF8.GetBytes(apiKey);
-        try
-        {
-            return Convert.ToBase64String(ProtectedData.Protect(
-                clearBytes,
-                Encoding.UTF8.GetBytes(ApiKeyEntropy),
-                DataProtectionScope.CurrentUser));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(clearBytes);
-        }
-    }
+    public static string EncryptApiKey(string apiKey) => WindowsProtectedSecret.Protect(apiKey, ApiKeyEntropy);
 
-    public static string DecryptApiKey(string encryptedApiKey)
-    {
-        var encryptedBytes = Convert.FromBase64String(encryptedApiKey);
-        var clearBytes = ProtectedData.Unprotect(
-            encryptedBytes,
-            Encoding.UTF8.GetBytes(ApiKeyEntropy),
-            DataProtectionScope.CurrentUser);
-        try
-        {
-            return Encoding.UTF8.GetString(clearBytes);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(clearBytes);
-        }
-    }
+    public static string DecryptApiKey(string encryptedApiKey) => WindowsProtectedSecret.Unprotect(encryptedApiKey, ApiKeyEntropy);
 
     private static ReaderNetworkSettings LoadLegacySettings()
     {

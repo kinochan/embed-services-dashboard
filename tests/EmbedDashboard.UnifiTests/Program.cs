@@ -351,6 +351,13 @@ static void TestDeepDiagnostics()
             !formatted.Contains("Reason:") && formatted.IndexOf("Client:", StringComparison.Ordinal) <
             formatted.IndexOf("Access point:", StringComparison.Ordinal),
         "Known fields must appear in readable groups, unknown fields must be retained, and missing reasons must not be invented.");
+    var compactDetails = UnifiEventDetailsFormatter.Format(detailed!, [detailed!], [], showDetailedFields: false);
+    Require(compactDetails.Contains("Alias: Example Reader") && compactDetails.Contains("MAC: AA:BB:CC:DD:EE:FF") &&
+            compactDetails.Contains("Name: Games AP") && compactDetails.Contains("Signal: -65") &&
+            compactDetails.Contains("Details: Reader disconnected") && compactDetails.Contains("Diagnostic summary:") &&
+            !compactDetails.Contains("CEF header:") && !compactDetails.Contains("UNIFIfutureField:") &&
+            !compactDetails.Contains("Channel width:"),
+        "Compact details must retain key evidence and the diagnostic summary without the extra fields.");
     Require(UnifiEventParser.TryParse(cef + " rt=2026-12-23T12:10:24", received, out var noZone, zone) &&
             noZone is { EventAt: null } && noZone.TimeSource.Contains("fallback"),
         "A timezone-free CEF rt without a usable syslog timestamp must fall back to receipt.");
@@ -407,7 +414,7 @@ static void TestDeepDiagnostics()
     Require(!UnifiDiagnosticTimeline.Format(selected, [selected, connect], [apEvent!], "").Contains("reason=8"),
         "Ambiguous AP identity must not produce an AP log match.");
     var otherClient = connect with { ClientMac = "00:11:22:33:44:55" };
-    Require(UnifiDiagnosticTimeline.Format(selected, [selected, otherClient], [], "").Contains("no matching CEF connection"),
+    Require(UnifiDiagnosticTimeline.Format(selected, [selected, otherClient], [], "").Contains("CEF reconnect: not observed"),
         "Another client's connection must not be used to calculate a reconnection interval.");
 
     var laterConnect = connect with { EventAt = selected.EffectiveAt.AddSeconds(132.627), Message = "later connection" };
@@ -422,10 +429,32 @@ static void TestDeepDiagnostics()
     Require(summary.Contains("Disconnect reason: not reported") && summary.Contains("Signal: -87 dBm") &&
             summary.Contains("connection appeared 132.627 seconds later") &&
             summary.Contains("3 CEF disconnect event(s)") && summary.Contains("2 in the preceding 5 minutes") &&
-            summary.Contains("no explicit WPA handshake result") &&
-            summary.Contains("through the later connection") && summary.Contains("later connection") &&
+            summary.Contains("No completed WPA pairwise handshake observed") &&
+            summary.Contains("through later connection or AP evidence") &&
+            summary.Contains($"{laterConnect.EffectiveAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}  CEF") &&
             summary.Contains("AP could not be matched uniquely"),
         "The summary must distinguish missing evidence, event gap, historical counts and an extended timeline.");
+    var disconnectForTimeline = noReason with { AccessPoint = "Example AP", Signal = "-78", Message = "original disconnect details" };
+    var connectionForTimeline = connect with { AccessPoint = "Example AP", Signal = "-72", Reason = "",
+        Message = "original connection details" };
+    var otherEvent = noReason with { Name = "WiFi Client Roamed", EventAt = selected.EffectiveAt.AddSeconds(3),
+        Message = "roaming details" };
+    var timelineText = UnifiDiagnosticTimeline.Format(disconnectForTimeline,
+        [connectionForTimeline, otherEvent, disconnectForTimeline], [], "10.0.0.2");
+    var timelineOnly = timelineText[timelineText.IndexOf("Timeline (", StringComparison.Ordinal)..];
+    var disconnectLine = $"{disconnectForTimeline.EffectiveAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}  CEF ({disconnectForTimeline.TimeSource}) Disconnected | AP: Example AP | Signal: -78 dBm";
+    var connectionLine = $"{connectionForTimeline.EffectiveAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}  CEF ({connectionForTimeline.TimeSource}) Connected | AP: Example AP | Signal: -72 dBm";
+    Require(timelineText.Contains("AP logs: none retained for this client or AP in the time window.") &&
+            timelineText.Contains(disconnectLine) && timelineText.Contains(connectionLine) &&
+            timelineText.IndexOf(disconnectLine, StringComparison.Ordinal) < timelineText.IndexOf(connectionLine, StringComparison.Ordinal) &&
+            timelineText.Contains("WiFi Client Roamed | Signal: -87 dBm | Details: roaming details") &&
+            !timelineText.Contains("original disconnect details") && !timelineText.Contains("original connection details") &&
+            !timelineOnly.Contains("reason: not reported", StringComparison.OrdinalIgnoreCase),
+        "Compact timeline entries must show chronological events and reported facts without repeated messages or missing reasons.");
+    var expandedTimeline = UnifiEventDetailsFormatter.Format(disconnectForTimeline,
+        [disconnectForTimeline, connectionForTimeline], [], "10.0.0.2", showDetailedFields: true);
+    Require(expandedTimeline.Contains("Details: original connection details"),
+        "The full event view must retain original nearby connection messages.");
     var interruptedDisconnect = selected with { EventAt = selected.EffectiveAt.AddMinutes(1) };
     var interrupted = UnifiDiagnosticTimeline.Format(noReason, [noReason, interruptedDisconnect, laterConnect], [], "");
     Require(interrupted.Contains("another disconnect was recorded before a connection"),
@@ -437,17 +466,82 @@ static void TestDeepDiagnostics()
     var ambiguousAp = handshake with { ClientMac = "ambiguous" };
     var apWide = handshake with { ClientMac = "" };
     var noAuth = UnifiDiagnosticTimeline.Format(noReason, [noReason], [otherClientAp, ambiguousAp, apWide], "10.0.0.2");
-    Require(noAuth.Contains("no explicit WPA handshake result") && noAuth.Contains("AP-wide context"),
+    Require(noAuth.Contains("No completed WPA pairwise handshake observed") && noAuth.Contains("AP-wide context"),
         "Other-client, ambiguous and AP-wide logs must not be attributed as client authentication.");
     var completed = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: pairwise key handshake completed" };
     var failed = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: 4-way handshake failed" };
     var results = UnifiDiagnosticTimeline.Format(noReason, [noReason], [failed, completed], "10.0.0.2");
-    Require(results.Contains("WPA pairwise key handshake completed") && results.Contains("WPA 4-way handshake failed"),
+    Require(results.Contains("pairwise key handshake completed") && results.Contains("WPA 4-way handshake failed"),
         "Explicit client WPA successes and failures must both be reported.");
     var pending = handshake with { RawLine = "hostapd: AA:BB:CC:DD:EE:FF WPA: handshake not completed" };
     Require(UnifiDiagnosticTimeline.Format(noReason, [noReason], [pending], "10.0.0.2")
-            .Contains("no explicit WPA handshake result"),
+            .Contains("No completed WPA pairwise handshake observed"),
         "A WPA handshake that has not completed must not be reported as a successful result.");
+    var association = apEvent! with { EventAt = selected.EffectiveAt.AddSeconds(2),
+        RawLine = "hostapd: wlan0: STA aa:bb:cc:dd:ee:ff IEEE 802.11: associated (aid 1)" };
+    var pairwise = association with { EventAt = selected.EffectiveAt.AddSeconds(3),
+        RawLine = "hostapd: wlan0: STA aa:bb:cc:dd:ee:ff WPA: pairwise key handshake completed (RSN)" };
+    var recoveryNow = selected.EffectiveAt.AddMinutes(20);
+    var noRecovery = UnifiRecoveryAssessment.Evaluate(selected, [selected], [], [], recoveryNow);
+    Require(noRecovery.Recovery == "Recovery unverified" && noRecovery.Association == "No association observed within 10 minutes" &&
+            noRecovery.EmbedCommunication == "No manual swipe recorded",
+        "Missing CEF or AP evidence must not imply that the reader is offline.");
+    var cefRecovery = UnifiRecoveryAssessment.Evaluate(selected, [selected, connect], [], [], recoveryNow);
+    Require(cefRecovery.Recovery == "Recovery unverified" && cefRecovery.Association.Contains("CEF connection observed"),
+        "A CEF connection must be reported separately without inventing AP or WPA evidence.");
+    var apRecovery = UnifiRecoveryAssessment.Evaluate(selected, [selected], [association, pairwise], [], recoveryNow);
+    Require(apRecovery.Recovery.StartsWith("Recovered") && apRecovery.Association.Contains("AP association observed") &&
+            apRecovery.Authentication.Contains("WPA pairwise handshake completed") &&
+            apRecovery.Recovery.Contains("current state unverified"),
+        "Recovery requires client-specific AP association and a completed pairwise handshake.");
+    Require(UnifiRecoveryAssessment.Evaluate(selected, [selected], [pairwise], [], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected], [association, pairwise with { AccessPointIp = "10.0.0.3" }], [], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected], [association with { ClientMac = "ambiguous" }, pairwise], [], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected, selected with { EventAt = selected.EffectiveAt.AddSeconds(2.5) }], [association, pairwise], [], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected with { EventAt = null }, [selected], [association, pairwise], [], recoveryNow)
+                .Association.Contains("receipt-time fallback"),
+        "A handshake alone, different APs or receipt-time fallback must not establish recovery.");
+    var laterApDisconnect = association with { EventAt = selected.EffectiveAt.AddSeconds(4),
+        RawLine = "hostapd: wlan0: STA aa:bb:cc:dd:ee:ff IEEE 802.11: disassociated" };
+    Require(UnifiRecoveryAssessment.Evaluate(selected, [selected], [association, pairwise, laterApDisconnect], [], recoveryNow)
+            .Recovery == "Recovery unverified",
+        "A later AP disconnect must not leave the reader marked recovered.");
+    var laterFailure = pairwise with { EventAt = selected.EffectiveAt.AddSeconds(4),
+        RawLine = "hostapd: wlan0: STA aa:bb:cc:dd:ee:ff WPA: 4-way handshake failed" };
+    var failedAfterRecovery = UnifiRecoveryAssessment.Evaluate(selected, [selected],
+        [association, pairwise, laterFailure], [], recoveryNow);
+    Require(failedAfterRecovery.Recovery == "Recovery unverified" && failedAfterRecovery.Authentication.Contains("failed") &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected],
+                [association, pairwise, laterFailure, pairwise with { EventAt = selected.EffectiveAt.AddSeconds(5) }],
+                [], recoveryNow).Recovery.StartsWith("Recovered"),
+        "A later WPA failure must supersede recovery, but a subsequent successful handshake can restore it.");
+    var recentSelected = selected with { EventAt = DateTimeOffset.UtcNow.AddMinutes(-8) };
+    var roamingAssociation = association with { EventAt = recentSelected.EffectiveAt.AddMinutes(3), AccessPointIp = "10.0.0.3" };
+    var roamingPairwise = pairwise with { EventAt = recentSelected.EffectiveAt.AddMinutes(4), AccessPointIp = "10.0.0.3" };
+    var missingCef = UnifiDiagnosticTimeline.Format(recentSelected, [recentSelected],
+        [roamingAssociation, roamingPairwise], "10.0.0.2");
+    Require(missingCef.Contains("Connection recovery: Recovered") &&
+            missingCef.Contains("CEF reconnect: not observed") &&
+            missingCef.Contains("AP association observed") &&
+            missingCef.Contains("WPA pairwise handshake completed") &&
+            missingCef.Contains("AP 10.0.0.3 hostapd") &&
+            missingCef.Contains("through later connection or AP evidence"),
+        "Recovery on another collected AP must be visible even when the CEF reconnect is missing and AP evidence is after two minutes.");
+    var manualSwipe = new UnifiManualSwipeResult(selected.ClientMac, selected.EffectiveAt, selected.RawCef,
+        selected.EffectiveAt.AddSeconds(5));
+    var manualRecovery = UnifiRecoveryAssessment.Evaluate(selected, [selected], [], [manualSwipe], recoveryNow);
+    Require(manualRecovery.Recovery.StartsWith("Operational") &&
+            manualRecovery.EmbedCommunication.Contains("reported manually") &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected], [laterApDisconnect with
+                { EventAt = manualSwipe.TestedAt.AddSeconds(1) }], [manualSwipe], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected], [laterApDisconnect], [manualSwipe], recoveryNow)
+                .EmbedCommunication.Contains("another disconnect was observed before this test") &&
+            UnifiRecoveryAssessment.Evaluate(selected, [selected],
+                [laterApDisconnect with { EventAt = selected.EffectiveAt.AddSeconds(1) }, association, pairwise],
+                [manualSwipe], recoveryNow).Recovery == "Recovery unverified" &&
+            UnifiRecoveryAssessment.Evaluate(selected with { RawCef = "another event" }, [selected], [], [manualSwipe], recoveryNow)
+                .Recovery == "Recovery unverified",
+        "Manual swipe results must be event-specific, timestamped and superseded by later disconnects.");
     Require(UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, []) == "10.0.0.2" &&
             UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, [("10.0.0.2", "Games AP")]) == "10.0.0.2" &&
             UnifiDiagnosticTimeline.ResolveAccessPointIp(detailed!, [("10.0.0.3", "Games AP")]) == "" &&
@@ -463,7 +557,8 @@ static void TestDeepDiagnostics()
     {
         var store = new NetworkEventHistoryStore(path);
         File.WriteAllText(path, "{\"SaveHistory\":true,\"Events\":[]}");
-        Require(store.Load().ApEvents.Count == 0, "Existing history files must remain readable.");
+        Require(store.Load().ApEvents.Count == 0 && store.Load().ManualSwipeResults.Count == 0,
+            "Existing history files must remain readable without manual results.");
         File.WriteAllText(path, JsonSerializer.Serialize(new
         {
             SaveHistory = true,
@@ -480,11 +575,12 @@ static void TestDeepDiagnostics()
         Require(restoredSample.EventAt == DateTimeOffset.Parse(sampleUtc) &&
                 restoredSample.TimeSource == "UNIFIutcTime" && restoredSample.RawCef == oldSample.RawCef,
             "Previously saved raw UniFi events must recover a valid reported UTC time.");
-        store.Save(true, [selected], [apEvent!]);
+        store.Save(true, [selected], [apEvent!], [manualSwipe]);
         var saved = store.Load();
         Require(saved.Events.Single().EventAt == selected.EventAt &&
                 saved.Events.Single().SyslogPrefix == selected.SyslogPrefix &&
-                saved.ApEvents.Single().RawLine == logLine, "CEF and AP evidence must survive history persistence.");
+                saved.ApEvents.Single().RawLine == logLine && saved.ManualSwipeResults.Single() == manualSwipe,
+            "CEF, AP evidence and manually reported swipe results must survive history persistence.");
         NetworkEventHistoryStore.Export(exportPath, [selected]);
         var export = File.ReadAllLines(exportPath);
         Require(export.Length == 2 && export[0].StartsWith("Received (local),Event,Client MAC,") &&

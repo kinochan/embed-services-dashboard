@@ -1265,20 +1265,23 @@
                                         Click="NetworkSaveSettings_Click" Margin="0,0,0,4" />
                                 <CheckBox x:Name="NetworkSaveHistory" Content="Save event history"
                                           VerticalAlignment="Center" Margin="12,0,0,4"
-                                          ToolTip="Save retained events unencrypted for this Windows user."
+                                          ToolTip="Save retained events unencrypted for this Windows user. History and exports can contain sensitive network details."
                                           Checked="NetworkSaveHistory_Changed" Unchecked="NetworkSaveHistory_Changed" />
                                 <Button x:Name="NetworkFirewallButton" Content="Allow UniFi UDP in Firewall"
                                         ToolTip="After confirmation, allow the configured sender and UDP port through Windows Firewall."
                                         Click="NetworkFirewall_Click" Margin="12,0,0,4" />
-                                <Button x:Name="NetworkApCollectionButton" Content="Start AP logs..."
+                                <Button x:Name="NetworkApCollectionButton" Content="Collect AP logs via SSH..."
+                                        ToolTip="Connect directly to selected access points and collect their logs in the dashboard."
                                         Click="NetworkApCollection_Click" Margin="12,0,0,4" />
                             </WrapPanel>
                             <TextBlock x:Name="NetworkCollectionStatus" Text="Collection stopped. Configure UniFi to send CEF syslog to this PC and port."
                                        Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource StoppedColor}" Margin="0,4,0,0" />
-                            <TextBlock x:Name="NetworkSettingsStatus" Text="Enter collection settings and save them to enable automatic startup."
-                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
-                            <TextBlock x:Name="NetworkHistoryStatus" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            <WrapPanel>
+                                <TextBlock x:Name="NetworkSettingsStatus" Text="Enter collection settings and save them to enable automatic startup."
+                                           TextWrapping="Wrap" MaxWidth="500" Foreground="{DynamicResource TextSecondary}" Margin="0,4,16,0" />
+                                <TextBlock x:Name="NetworkHistoryStatus" TextWrapping="Wrap" MaxWidth="500"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
+                            </WrapPanel>
                             <TextBlock x:Name="NetworkEventActionStatus" TextWrapping="Wrap"
                                        Style="{StaticResource NetworkOptionalStatusStyle}"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
@@ -1289,9 +1292,19 @@
                                        Style="{StaticResource NetworkOptionalStatusStyle}"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                             <TextBlock x:Name="NetworkDeviceFilterStatus" Visibility="Collapsed" TextWrapping="Wrap"
+                                       ToolTip="IP, AP-name and IP-derived MAC matches are unverified and can be stale."
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
-                            <TextBlock x:Name="NetworkDisconnectStatus" TextWrapping="Wrap" FontWeight="SemiBold"
-                                       Margin="0,6,0,0" />
+                            <WrapPanel>
+                                <TextBlock x:Name="NetworkDisconnectStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                           ToolTip="Repeated disconnect warnings require a unique loaded-reader match and more than 3 events in 5 minutes."
+                                           Margin="0,6,16,0" />
+                                <TextBlock x:Name="NetworkRoamingStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                           ToolTip="Roaming warnings require a unique loaded-reader match and more than 3 roaming-related events in 5 minutes."
+                                           Margin="0,6,16,0" />
+                                <TextBlock x:Name="NetworkApHealthStatus" TextWrapping="Wrap" FontWeight="SemiBold"
+                                           ToolTip="These are recorded AP events, not a determination of current AP health."
+                                           Margin="0,6,0,0" />
+                            </WrapPanel>
                             <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="NetworkDisconnectWarnings" Visibility="Collapsed">
                                     <ItemsControl.ItemTemplate>
@@ -1301,8 +1314,6 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <TextBlock x:Name="NetworkRoamingStatus" TextWrapping="Wrap" FontWeight="SemiBold"
-                                       Margin="0,6,0,0" />
                             <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="NetworkRoamingWarnings" Visibility="Collapsed">
                                     <ItemsControl.ItemTemplate>
@@ -1310,8 +1321,6 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <TextBlock x:Name="NetworkApHealthStatus" TextWrapping="Wrap" FontWeight="SemiBold"
-                                       Margin="0,6,0,0" />
                             <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="NetworkApHealthEvents" Visibility="Collapsed">
                                     <ItemsControl.ItemTemplate>
@@ -1319,8 +1328,6 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <TextBlock Text="Events use source time when available, otherwise receipt time; UDP can lose or spoof messages. Saved history and exports can contain sensitive network details."
-                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
                     <WrapPanel Grid.Row="1" Margin="0,10,0,4">
@@ -1342,16 +1349,34 @@
                         <Button x:Name="NetworkClearHistoryButton" Content="Clear all events" Click="NetworkClear_Click" />
                     </WrapPanel>
                     <Grid Grid.Row="2" Margin="0,10,0,0">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,4">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <TextBlock Text="Filter:" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox x:Name="NetworkEventFilter" Width="180" TextChanged="NetworkEventFilter_Changed"
                                          ToolTip="Filter by event, client MAC, AP, reason, details, or raw CEF." />
                             </StackPanel>
-                            <TextBlock Text="UniFi event timeline — newest first" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Text="UniFi event timeline — newest first" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       ToolTip="Events use source time when available, otherwise receipt time. UDP messages can be lost or spoofed." />
                         </DockPanel>
-                        <DataGrid x:Name="NetworkTimelineGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                        <Expander x:Name="NetworkRecoveryPanel" Grid.Row="1" Header="Reader connection recovery"
+                                  Margin="0,0,0,6" Expanded="NetworkRecoveryPanel_Expanded">
+                            <StackPanel>
+                                <TextBlock x:Name="NetworkRecoveryStatus" TextWrapping="Wrap" Margin="0,4,0,4" />
+                                <DataGrid x:Name="NetworkRecoveryGrid" MaxHeight="200" MinHeight="90" IsReadOnly="True"
+                                          AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Reader" Binding="{Binding Reader}" Width="150" />
+                                        <DataGridTextColumn Header="MAC" Binding="{Binding Mac}" Width="135" />
+                                        <DataGridTextColumn Header="Recovery" Binding="{Binding Recovery}" Width="230" />
+                                        <DataGridTextColumn Header="Wi-Fi association" Binding="{Binding Association}" Width="260" />
+                                        <DataGridTextColumn Header="WPA authentication" Binding="{Binding Authentication}" Width="260" />
+                                        <DataGridTextColumn Header="EMBED communication" Binding="{Binding EmbedCommunication}" Width="300" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Expander>
+                        <DataGrid x:Name="NetworkTimelineGrid" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
                                   CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                   Background="{DynamicResource PanelBackground}" Foreground="{DynamicResource TextPrimary}"
                                   RowBackground="{DynamicResource PanelSurface}" AlternatingRowBackground="{DynamicResource PanelAlternating}" BorderThickness="0">

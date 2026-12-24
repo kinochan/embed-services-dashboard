@@ -4,7 +4,8 @@ public static class UnifiEventDetailsFormatter
 {
     public static string Format(UnifiLogEvent logEvent,
         IReadOnlyCollection<UnifiLogEvent>? cefEvents = null,
-        IReadOnlyCollection<UnifiApLogEvent>? apEvents = null, string accessPointIp = "")
+        IReadOnlyCollection<UnifiApLogEvent>? apEvents = null, string accessPointIp = "",
+        bool showDetailedFields = true, IReadOnlyCollection<UnifiManualSwipeResult>? manualSwipeResults = null)
     {
         var cefFields = UnifiEventParser.GetReadableCefFields(logEvent.RawCef);
         var headerFields = cefFields.Take(7).ToArray();
@@ -54,17 +55,21 @@ public static class UnifiEventDetailsFormatter
             Add("Name", logEvent.Name);
             Add("Event time (local)", logEvent.EffectiveLocalAt.ToString("yyyy-MM-dd HH:mm:ss zzz"));
             Add("Time source", logEvent.TimeSource);
-            Add("Received (local)", logEvent.ReceivedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"));
-            AddMapped("Reported UTC time", "", "UNIFIutcTime");
-            AddMapped("Category", "", "UNIFIcategory");
-            AddMapped("UniFi console", "", "UNIFIhost");
-            if (headerFields.Length != 7)
-                Add("Original syslog prefix", logEvent.SyslogPrefix);
+            if (showDetailedFields)
+            {
+                Add("Received (local)", logEvent.ReceivedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"));
+                AddMapped("Reported UTC time", "", "UNIFIutcTime");
+                AddMapped("Category", "", "UNIFIcategory");
+                AddMapped("UniFi console", "", "UNIFIhost");
+                if (headerFields.Length != 7)
+                    Add("Original syslog prefix", logEvent.SyslogPrefix);
+            }
         });
         Section("Client", () =>
         {
             AddMapped("Alias", "", "UNIFIclientAlias", "clientAlias", "alias");
-            AddMapped("Hostname", "", "UNIFIclientHostname", "clientHostname");
+            if (showDetailedFields)
+                AddMapped("Hostname", "", "UNIFIclientHostname", "clientHostname");
             AddMapped("MAC", logEvent.ClientMac, "UNIFIclientMac");
             AddMapped("IP", logEvent.ClientIp, "UNIFIclientIp");
         });
@@ -73,38 +78,53 @@ public static class UnifiEventDetailsFormatter
             AddMapped("Name", logEvent.AccessPoint,
                 "UNIFIconnectedToDeviceName", "UNIFIlastConnectedToDeviceName", "UNIFIdeviceName");
             AddMapped("IP", "", "UNIFIconnectedToDeviceIp", "UNIFIlastConnectedToDeviceIp", "UNIFIdeviceIp");
-            AddMapped("MAC", "", "UNIFIconnectedToDeviceMac", "UNIFIlastConnectedToDeviceMac", "UNIFIdeviceMac");
-            AddMapped("Model", "", "UNIFIconnectedToDeviceModel", "UNIFIlastConnectedToDeviceModel", "UNIFIdeviceModel");
-            AddMapped("Firmware", "", "UNIFIconnectedToDeviceVersion", "UNIFIlastConnectedToDeviceVersion",
-                "UNIFIdeviceFirmware", "UNIFIfirmware", "deviceFirmware", "firmware");
+            if (showDetailedFields)
+            {
+                AddMapped("MAC", "", "UNIFIconnectedToDeviceMac", "UNIFIlastConnectedToDeviceMac", "UNIFIdeviceMac");
+                AddMapped("Model", "", "UNIFIconnectedToDeviceModel", "UNIFIlastConnectedToDeviceModel", "UNIFIdeviceModel");
+                AddMapped("Firmware", "", "UNIFIconnectedToDeviceVersion", "UNIFIlastConnectedToDeviceVersion",
+                    "UNIFIdeviceFirmware", "UNIFIfirmware", "deviceFirmware", "firmware");
+            }
         });
         Section("Wi-Fi", () =>
         {
             AddMapped("Name", "", "UNIFIwifiName", "UNIFIssid", "wifiName", "ssid");
-            AddMapped("Band", "", "UNIFIwifiBand");
-            AddMapped("Channel", "", "UNIFIwifiChannel", "UNIFIchannel", "channel");
-            AddMapped("Channel width", "", "UNIFIwifiChannelWidth", "UNIFIchannelWidth",
-                "UNIFIchannelWidthMHz", "channelWidth", "channelWidthMHz");
+            if (showDetailedFields)
+            {
+                AddMapped("Band", "", "UNIFIwifiBand");
+                AddMapped("Channel", "", "UNIFIwifiChannel", "UNIFIchannel", "channel");
+                AddMapped("Channel width", "", "UNIFIwifiChannelWidth", "UNIFIchannelWidth",
+                    "UNIFIchannelWidthMHz", "channelWidth", "channelWidthMHz");
+            }
             AddMapped("Signal", logEvent.Signal, "UNIFIWiFiRssi", "UNIFIlastConnectedToWiFiRssi");
-            AddMapped("Airtime utilization", "", "UNIFIwifiAirtimeUtilization");
-            AddMapped("Interference", "", "UNIFIwifiInterference");
+            if (showDetailedFields)
+            {
+                AddMapped("Airtime utilization", "", "UNIFIwifiAirtimeUtilization");
+                AddMapped("Interference", "", "UNIFIwifiInterference");
+            }
         });
-        Section("Network", () =>
+        if (showDetailedFields)
         {
-            AddMapped("Name", "", "UNIFInetworkName", "networkName");
-            AddMapped("Subnet", "", "UNIFInetworkSubnet", "networkSubnet", "subnet");
-            AddMapped("VLAN ID", "", "UNIFIvlan", "UNIFInetworkVlan", "networkVlan");
-        });
+            Section("Network", () =>
+            {
+                AddMapped("Name", "", "UNIFInetworkName", "networkName");
+                AddMapped("Subnet", "", "UNIFInetworkSubnet", "networkSubnet", "subnet");
+                AddMapped("VLAN ID", "", "UNIFIvlan", "UNIFInetworkVlan", "networkVlan");
+            });
+        }
         Section("Connection", () =>
         {
-            AddMapped("Time connected", "", "UNIFIduration");
-            AddMapped("Data downloaded", "", "UNIFIusageDown");
-            AddMapped("Data uploaded", "", "UNIFIusageUp");
+            if (showDetailedFields)
+            {
+                AddMapped("Time connected", "", "UNIFIduration");
+                AddMapped("Data downloaded", "", "UNIFIusageDown");
+                AddMapped("Data uploaded", "", "UNIFIusageUp");
+            }
             AddMapped("Reason", logEvent.DisplayReason, "reason");
             AddMapped("Details", logEvent.Message, "msg");
         });
 
-        if (headerFields.Length == 7)
+        if (showDetailedFields && headerFields.Length == 7)
         {
             Section("CEF header", () =>
             {
@@ -121,7 +141,7 @@ public static class UnifiEventDetailsFormatter
         var additionalFields = extensionFields
             .Where((_, index) => !displayedExtensionFields.Contains(index))
             .ToArray();
-        if (additionalFields.Length > 0)
+        if (showDetailedFields && additionalFields.Length > 0)
         {
             lines.Add("");
             lines.Add("Additional CEF fields:");
@@ -131,7 +151,8 @@ public static class UnifiEventDetailsFormatter
         if (cefEvents is not null && apEvents is not null)
         {
             lines.Add("");
-            lines.Add(UnifiDiagnosticTimeline.Format(logEvent, cefEvents, apEvents, accessPointIp));
+            lines.Add(UnifiDiagnosticTimeline.Format(logEvent, cefEvents, apEvents, accessPointIp,
+                showEventMessages: showDetailedFields, manualSwipeResults: manualSwipeResults));
         }
         return lines.Count > 0 ? string.Join(Environment.NewLine, lines) : "No event details are available.";
     }

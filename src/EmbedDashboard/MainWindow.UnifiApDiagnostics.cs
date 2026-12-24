@@ -76,7 +76,7 @@ public partial class MainWindow
             if (ReferenceEquals(_apLogCancellation, cancellation))
             {
                 _apLogCancellation = null;
-                NetworkApCollectionButton.Content = "Start AP logs...";
+                NetworkApCollectionButton.Content = "Collect AP logs via SSH...";
                 NetworkApCollectionStatus.Text = "AP log collection stopped.";
             }
             cancellation.Dispose();
